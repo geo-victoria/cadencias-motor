@@ -845,6 +845,24 @@ a.btn{text-decoration:none}
 @media (max-width:640px){.share-grid{grid-template-columns:1fr}.share-hero h1{font-size:24px}.share-top{padding:10px 14px}}
 
 .src-seg{margin:0 0 14px}
+.apk{max-width:720px}
+.apk .eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-3,#8a94a6)}
+.apk-req{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13.5px;color:var(--fg-2,#555)}
+.apk-note{margin-top:8px;padding:8px 12px;border-left:3px solid #2f9be0;background:rgba(47,155,224,.08);border-radius:6px;font-size:13.5px}
+.apk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-top:14px}
+.apk-grid>div{border:1px solid var(--line,#e6e9ef);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:2px}
+.apk-grid span{font-size:11.5px;color:var(--fg-3,#8a94a6);text-transform:uppercase;letter-spacing:.04em;font-weight:600}
+.apk-grid b{font-size:14px}
+.apk-grid small{font-size:12px;color:var(--fg-3,#8a94a6)}
+.apk-h{margin:18px 0 6px;font-size:14px}
+.apk-lead{margin:0 0 8px;font-size:13.5px}
+.apk-steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.apk-steps li{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line,#e6e9ef);border-radius:10px}
+.apk-steps li b{display:block;font-size:13.5px}
+.apk-steps li small{font-size:12px;color:var(--fg-3,#8a94a6)}
+.apk-n{flex:none;width:22px;height:22px;border-radius:50%;background:#2f9be0;color:#fff;font-size:12px;font-weight:700;display:grid;place-items:center}
+.apk .bad-t{color:#c0392b}
+.apk-f{margin-top:18px;gap:8px;flex-wrap:wrap}
 .xl-prev th, .xl-prev td{white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
 .xl-prev th.xl-used{background:#e8f4fd;color:#0b5a8a}
 .xl-prev td.xl-used{background:#f3f9fe}
@@ -2476,6 +2494,7 @@ function Approvals({reqs, cads, env, onOpen, onSave}){
   const pend = (reqs||[]).filter(r=>r.status==="pending").sort((a,b)=>String(a.at).localeCompare(String(b.at)));
   const names = useNames(pend.map(r=>r.by));
   const [busy, setBusy] = useState(null);
+  const [peek, setPeek] = useState(null);
   if (!engineOk || !pend.length) return null;
   const decide = async (r, ok)=>{
     setBusy(r.id);
@@ -2503,11 +2522,62 @@ function Approvals({reqs, cads, env, onOpen, onSave}){
           ${edited && html`<span className="appr-warn">La cadencia cambió después de la solicitud: revísala antes de aprobar.</span>`}
           ${!c && html`<span className="appr-warn">La cadencia ya no existe.</span>`}</div>
         <div className="row" style=${{gap:6,flexWrap:"wrap"}}>
-          ${c && html`<button className="btn sm ghost" onClick=${()=>onOpen(c,false,999)}>Revisar</button>`}
+          ${c && html`<button className="btn sm ghost" onClick=${()=>setPeek(r.id)}><${I} n="eye"/>Revisar</button>`}
           <button className="btn sm ghost danger" disabled=${busy===r.id} onClick=${()=>decide(r,false)}>Rechazar</button>
           <button className="btn sm primary" disabled=${busy===r.id || !c} onClick=${()=>decide(r,true)}>${busy===r.id?html`<span className="spin"></span>`:html`<${I} n="check"/>`}${r.type==="pause"?"Pausar":r.type==="add"?"Aprobar y agregar":"Aprobar y activar"}</button>
         </div></div>`; })}
+    ${(()=>{ const r = peek && pend.find(x=>x.id===peek); const c = r && cads.find(x=>x.id===r.cadId); if (!r || !c) return null;
+      return html`<${ApprovalPeek} r=${r} c=${c} by=${names[r.by] || prettyMail(r.by||"") || "Alguien del equipo"} busy=${busy===r.id}
+        onClose=${()=>setPeek(null)} onOpen=${()=>{ setPeek(null); onOpen(c,false,999); }}
+        onDecide=${async ok=>{ await decide(r, ok); setPeek(null); }}/>`; })()}
   </section>`;
+}
+
+/* Resumen de una solicitud para aprobar: cuándo sale, de dónde salen las personas, filtros, quién la pide */
+function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide}){
+  const [, force] = useState(0);
+  useEffect(()=>{ let ok = true; loadProfiles().then(()=>{ if (ok) force(x=>x+1); }); return ()=>{ ok = false; }; },[]);
+  useEffect(()=>{ const k = e=>{ if (e.key==="Escape") onClose(); }; window.addEventListener("keydown", k); return ()=>window.removeEventListener("keydown", k); },[]);
+  const mod = modOf(c); const list = isList(c); const biz = isBiz(c);
+  const edited = c.updatedAt && r.cadUpdatedAt && c.updatedAt > r.cadUpdatedAt;
+  const terr = territoryProblem(c, r.by, false, false);
+  const stops = stopText(c);
+  const steps = c.steps || [];
+  const lastDay = steps.length ? steps[steps.length-1].day : 0;
+  const origin = list ? (isProspect(c) ? "Prospección externa (Excel)" : "Excel") : "Zoho CRM · " + mod.label;
+  const kind = list ? "Lista fija (las personas del archivo)" : c.settings.enrollMode==="once" ? "Lista fija: solo quienes cumplan al activar" : "Seguida: cada hora entran quienes empiecen a cumplir";
+  const verb = r.type==="pause" ? "Pausar" : r.type==="update" ? "Aplicar cambios a" : r.type==="add" ? "Agregar contactos a" : "Activar";
+  const when = s => s.req && s.req.sendAt ? fmtSendAt(s.req.sendAt)+" (CDMX)" : s.day===0 ? "Al activar" : `Día ${s.day} · ${s.day} ${dayWord(s.day,biz)} después`;
+  return html`<div className="modal-bg" onClick=${()=>{ if (!busy) onClose(); }}><div className="card modal xl apk" onClick=${e=>e.stopPropagation()}>
+    <div className="row" style=${{alignItems:"flex-start",gap:10}}>
+      <div className="grow"><span className="eyebrow">${verb}</span><h3 style=${{fontSize:20,margin:"2px 0 0"}}>${c.name}</h3></div>
+      <button className="btn ghost icon" onClick=${onClose} aria-label="Cerrar"><${I} n="x"/></button>
+    </div>
+    <div className="apk-req"><${I} n="users"/><span>Solicitada por <b>${by}</b> · ${fmtDT(r.at)}</span></div>
+    ${r.note && html`<div className="apk-note">«${r.note}»</div>`}
+    ${edited && html`<div className="alert warn" style=${{marginTop:10}}><${I} n="alert"/><div>La cadencia cambió después de la solicitud. Lo que ves aquí es la versión actual.</div></div>`}
+    ${terr && html`<div className="alert bad" style=${{marginTop:10}}><${I} n="alert"/><div><b>Fuera de territorio.</b> ${terr.msg}</div></div>`}
+    <div className="apk-grid">
+      <div><span>Cuándo sale</span><b>${r.type==="pause" ? "Se detiene al aprobar" : inSendWindow() ? "Correo 1 en los próximos minutos" : "Correo 1 en el siguiente horario hábil"}</b><small>L–V 9:00 a 18:00 (hora CDMX)</small></div>
+      <div><span>Tipo</span><b>${kind}</b></div>
+      <div><span>De dónde salen las personas</span><b>${origin}</b>${list && html`<small>${(c.list && c.list.file) || ""}</small>`}</div>
+      <div><span>Hoy entrarían</span><b>${r.n ? r.n.toLocaleString("es")+" "+plural(r.n,"persona","personas") : "—"}</b>${r.n ? html`<small>Hasta ${(r.n*steps.length).toLocaleString("es")} correos si nadie responde</small>` : ""}</div>
+      <div><span>Sale por</span><b>${c.settings.channel==="hubspot" ? "HubSpot" : "Zoho"}</b><small>${senderText(c, null, true)}</small></div>
+      <div><span>Duración</span><b>${steps.length} ${plural(steps.length,"correo","correos")} en ${lastDay} ${dayWord(lastDay,biz)}</b><small>${biz ? "Plazos en días hábiles" : "Plazos en días corridos"}</small></div>
+    </div>
+    <h4 className="apk-h">A quién le llega</h4>
+    <p className="apk-lead">${trigSentence(c)}.</p>
+    <${AudienceReview} cad=${c} rows=${null} n=${r.n || null} title="Criterios"/>
+    <h4 className="apk-h">Calendario de correos</h4>
+    <ol className="apk-steps">${steps.map((s,i)=>{ const cond = reqText(s, i, c); return html`<li key=${s.id||i}><span className="apk-n">${i+1}</span><div className="grow"><b>${s.subject || html`<span className="bad-t">(sin asunto)</span>`}</b><small>${when(s)}${cond && cond!=="siempre" ? " · se envía "+cond : ""}</small></div></li>`; })}</ol>
+    <p className="muted" style=${{fontSize:12.5,margin:"6px 0 0"}}>${stops.length ? "Sale antes de la cadencia si " + stops.join(", ") + "." : "Cada correo se envía una sola vez."}</p>
+    <div className="row apk-f">
+      <button className="btn ghost" onClick=${onOpen}><${I} n="edit"/>Ver completa y editar</button>
+      <span className="grow"></span>
+      <button className="btn ghost danger" disabled=${busy} onClick=${()=>onDecide(false)}>Rechazar</button>
+      <button className="btn primary" disabled=${busy} onClick=${()=>onDecide(true)}>${busy ? html`<span className="spin"></span>` : html`<${I} n="check"/>`}${r.type==="pause"?"Pausar":r.type==="add"?"Aprobar y agregar":"Aprobar y activar"}</button>
+    </div>
+  </div></div>`;
 }
 
 /* Aviso para quien administra: problemas con la conexión de Zoho del motor (bloqueo temporal o acceso vencido) */
