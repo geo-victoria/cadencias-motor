@@ -846,6 +846,8 @@ a.btn{text-decoration:none}
 
 .src-seg{margin:0 0 14px}
 .apk{max-width:720px}
+.apk svg{width:16px;height:16px;flex:none}
+.apk .btn.icon svg{width:18px;height:18px}
 .apk .eyebrow{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--fg-3,#8a94a6)}
 .apk-req{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13.5px;color:var(--fg-2,#555)}
 .apk-note{margin-top:8px;padding:8px 12px;border-left:3px solid #2f9be0;background:rgba(47,155,224,.08);border-radius:6px;font-size:13.5px}
@@ -1266,6 +1268,7 @@ const MODULES = {
       {api:"N_Empleados_potenciales_Account",label:"Nº de empleados de la cuenta",type:"number"},
       {api:"Temperatura_del_Deal",label:"Temperatura",type:"text"},
       {api:"Asociado_a_Evento",label:"Viene de un evento",type:"boolean"},
+      {api:"Eventos_asociados",label:"Evento asociado",type:"event"},
       {api:"Lead_Source",label:"Origen",type:"picklist",options:SOURCES},
       {api:"Tipo_Trato",label:"Tipo de trato",type:"picklist",options:["Cliente Nuevo","Crecimiento (Up Selling)","Producto/Solución Nuevo (Cross Selling)"]},
       {api:"Sector",label:"Sector",type:"picklist",options:SECTORS},
@@ -1408,6 +1411,7 @@ const OPS = {
   boolean:[["equals","es"]],
   tag:[["in","es"]],
   owner:[["in","es"],["not_in","no es"]],
+  event:[["in","es"]],
   date:[["last_days","en los últimos (días)"],["older_days","hace más de (días)"],["greater_equal","desde"],["less_equal","hasta"]],
 };
 const OPLABEL = {...Object.fromEntries(Object.values(OPS).flat()), equals:"es", not_equal:"no es"};
@@ -1472,6 +1476,7 @@ function condText(c, mod){
   const f = fdef(mod, c); const lab = f ? f.label : c.field;
   let v = c.value;
   if (c.field==="Owner") v = [].concat(v||[]).map(id => (c.meta && c.meta.labels && c.meta.labels[id]) || USER_BY[String(id)] || id);
+  if (c.field==="Eventos_asociados") v = [].concat(v||[]).map(id => (c.meta && c.meta.labels && c.meta.labels[id]) || EVENT_BY[String(id)] || id);
   if (f && f.type==="boolean") v = (String(v)==="true") ? "Sí" : "No";
   if (Array.isArray(v)) v = v.join(c.op==="not_in" ? " ni " : " o ");
   return {lab, op: OPLABEL[c.op]||c.op, v};
@@ -1491,6 +1496,7 @@ function buildCriteria(conds, mod){
   const parts = [];
   for (const c of conds){
     const f = fdef(mod, c); if (!f || !c.op) continue;
+    if (c.field==="Eventos_asociados"){ const ids = [].concat(c.value||[]).map(String).filter(v=>/^\d+$/.test(v)); parts.push(`(__event:${ids.length ? ids.join(",") : "0"})`); continue; }
     if (f.type==="date" || c.op==="last_days" || c.op==="older_days"){
       const v = zDateVal(c); const op = DATE_OP[c.op]; if (!v || !op) continue;
       parts.push(`(${c.field}:${op}:${escZ(v)})`); continue;
@@ -1575,6 +1581,7 @@ function normCond(x, mod){
   if (value===undefined || value===null) value = "";
   const o = {field:x.field, op, value: Array.isArray(value)?value:String(value)};
   if (!fieldOf(mod, x.field) && x.meta) o.meta = {label:x.meta.label||x.field, type:x.meta.type, options:x.meta.options||null};
+  if (x.meta && x.meta.labels) o.meta = {...(o.meta||{}), labels:x.meta.labels};
   return o;
 }
 /* condiciones para enviar un correo (desde el 2): no respondió, apertura del anterior, sigue en la etapa/filtros y campos extra */
@@ -1652,6 +1659,7 @@ function normalizeCadence(c){
     const o = {field:x.field, op, value: Array.isArray(value)?value:String(value)};
     if (x.byTrigger) o.byTrigger = true;
     if (!fieldOf(mod, x.field) && x.meta) o.meta = {label:x.meta.label||x.field, type:x.meta.type, options:x.meta.options||null};
+    if (x.meta && x.meta.labels) o.meta = {...(o.meta||{}), labels:x.meta.labels};
     return o;
   })};
   /* migración: anclas antiguas de fecha de etapa → disparador por etapa */
@@ -1741,7 +1749,7 @@ function moduleCatalog(){
   return Object.values(MODULES).map(m=>({
     module:m.key, nombre:m.label,
     disparadores: m.anchors.map(a=>({anchor:a.api, cuando:a.label, etapa_implicita:a.stage||null})),
-    filtros: m.fields.map(f=>({field:f.api, nombre:f.label, tipo:f.type, operadores:OPS[f.type].map(o=>o[0]), opciones:f.options})),
+    filtros: m.fields.filter(f=>f.type!=="event").map(f=>({field:f.api, nombre:f.label, tipo:f.type, operadores:OPS[f.type].map(o=>o[0]), opciones:f.options})),
     campos_combinacion: m.merge.map(x=>x.t+" = "+x.l),
   }));
 }
@@ -1852,7 +1860,7 @@ async function aiTrigger(cad, instruction, meta){
   const sample = caps.sample; if (!sample) throw {code:"not_granted"};
   const mod = modOf(cad);
   const extra = (meta && meta.fields || []).filter(f=>!fieldOf(mod,f.api));
-  const catalog = mod.fields.concat(extra).map(f=>({field:f.api, nombre:f.label, tipo:f.type, operadores:OPS[f.type].map(o=>o[0]), opciones:f.options ? f.options.slice(0,40) : undefined}));
+  const catalog = mod.fields.concat(extra).filter(f=>f.type!=="event").map(f=>({field:f.api, nombre:f.label, tipo:f.type, operadores:OPS[f.type].map(o=>o[0]), opciones:f.options ? f.options.slice(0,40) : undefined}));
   const anchors = mod.anchors.concat(meta && meta.dates || []).map(a=>({anchor:a.api, cuando:a.label, etapa_implicita:a.stage||undefined}));
   const sys = `Ajustas CUÁNDO empieza una cadencia de correos de Zoho CRM (módulo ${mod.label}) y A QUÉ registros aplica. El usuario no es técnico y lo describe con sus palabras.
 Devuelve SOLO JSON: {"anchor": string, "trigger_field": string | null, "enrollMode": "continuous" | "once" | null, "day": number | null, "conditions": [{"field": string, "op": string, "value": string | string[]}], "explanation": string}
@@ -1861,7 +1869,8 @@ Reglas:
 - "anchor" debe ser uno de la lista de disparadores. "__stage:X" = el día en que el registro pasó a esa etapa/estado (sale del historial de Zoho). "__enrolled" = empieza cuando el registro cumple las condiciones; úsalo para etiquetas (tags) o cuando un campo cambia a cierto valor. Evita "Created_Time" salvo que el usuario hable de la creación.
 - Si el disparador tiene "etapa_implicita", incluye la condición de etapa correspondiente. Si usas "__enrolled" por un campo o etiqueta, esa condición debe estar en "conditions" y además indícala en "trigger_field".
 - "conditions" = la lista COMPLETA de filtros resultante (conserva los actuales salvo que el usuario pida cambiarlos o contradigan lo nuevo). Usa solo "field" y "op" del catálogo; en picklists usa valores exactos de "opciones". "in" (es) y "not_in" (no es) usan arreglo; boolean "true"/"false"; números como texto.
-- Etiquetas: field "Tag", op "equals", value = nombre exacto de la etiqueta.${meta && meta.tags && meta.tags.length ? " Etiquetas existentes en Zoho: "+JSON.stringify(meta.tags.slice(0,150))+". Si el usuario menciona una parecida, usa el nombre exacto de esta lista." : ""}
+- Eventos: si piden tratos de un evento (feria, desayuno, webinar), NO inventes una etiqueta. Usa field "Asociado_a_Evento", op "equals", value "true", y en "description" pide elegir el evento en el filtro «Evento asociado».
+- Etiquetas: field "Tag", op "equals", value = nombre exacto de la etiqueta. Usa solo etiquetas que existan.${meta && meta.tags && meta.tags.length ? " Etiquetas existentes en Zoho: "+JSON.stringify(meta.tags.slice(0,150))+". Si el usuario menciona una parecida, usa el nombre exacto de esta lista." : ""}
 - Si lo que pide no se puede expresar con estos campos, déjalo lo más cerca posible y dilo en "explanation".
 - "day": días después del disparador para el correo 1, solo si el usuario lo menciona; si no, null.
 - "Pasan a la etapa X" (el momento del cambio) → anchor "__stage:X". "Están en la etapa X" (los que hoy están ahí, sin importar cuándo llegaron) → anchor "__enrolled", la condición de etapa = X en conditions y trigger_field = el campo de etapa.
@@ -1988,8 +1997,55 @@ function useMeta(module, env){
   return m;
 }
 
+/* «Evento asociado»: Zoho no filtra ese campo, así que se buscan los tratos del evento y se filtran por id (de a 100) */
+const EV_RE = /\(__event:([0-9,]+)\)/;
+async function eventDealIds(evIds){
+  const crit = evIds.length===1 ? `(Eventos_asociados:equals:${evIds[0]})` : "(" + evIds.map(id=>`(Eventos_asociados:equals:${id})`).join("or") + ")";
+  const out = new Set(); let page = 1, more = true;
+  while (more && page <= 10){
+    const p = payloadOf(await caps.mcp.callTool(ZOHO, "searchRecords", {path_variables:{module:"Deals_asociados"}, query_params:{criteria:crit, fields:"Deals_asociados,Eventos_asociados", per_page:200, page}}, {cache:false}));
+    const data = rowsOf(p); data.forEach(r=>{ const id = r && r.Deals_asociados && r.Deals_asociados.id; if (id) out.add(String(id)); });
+    more = moreOf(p) && data.length>0; page++;
+  }
+  return [...out];
+}
+const EVENT_BY = {};
+async function loadEvents(){
+  if (loadEvents.p) return loadEvents.p;
+  loadEvents.p = (async ()=>{
+    const since = new Date(Date.now() - 540*86400000).toISOString().slice(0,10);
+    let all = [], page = 1, more = true;
+    while (more && page <= 4){
+      const p = payloadOf(await caps.mcp.callTool(ZOHO, "searchRecords", {path_variables:{module:"Eventos"}, query_params:{criteria:`(Fecha_hora_Evento:greater_equal:${since})`, fields:"Name,Fecha_hora_Evento,Pa_s,Ciudad,N_Deals_asociados", per_page:200, page}}, {cache:{staleTime:600000}}));
+      const data = rowsOf(p); all = all.concat(data); more = moreOf(p) && data.length>0; page++;
+    }
+    all.sort((a,b)=>String(b.Fecha_hora_Evento||"").localeCompare(String(a.Fecha_hora_Evento||"")));
+    all.forEach(e=>{ if (e && e.id) EVENT_BY[String(e.id)] = e.Name; });
+    return all;
+  })();
+  loadEvents.p.catch(()=>{ loadEvents.p = null; });
+  return loadEvents.p;
+}
+function EventPick({c, onChange}){
+  const [evs, setEvs] = useState(null);
+  useEffect(()=>{ let alive = true; loadEvents().then(e=>{ if (alive) setEvs(e||[]); }).catch(()=>{ if (alive) setEvs([]); }); return ()=>{ alive = false; }; },[]);
+  const val = [].concat(c.value||[]).map(String);
+  if (!evs) return html`<span className="muted" style=${{fontSize:13,alignSelf:"center"}}>Cargando eventos de Zoho…</span>`;
+  if (!evs.length) return html`<span className="muted" style=${{fontSize:13,alignSelf:"center"}}>No pude cargar los eventos de Zoho.</span>`;
+  const opts = evs.map(e=>({value:String(e.id), label:[e.Name, e.Pa_s, e.Fecha_hora_Evento ? fmtDay(e.Fecha_hora_Evento) : "", e.N_Deals_asociados ? e.N_Deals_asociados+" tratos" : ""].filter(Boolean).join(" · ")}));
+  val.forEach(id=>{ if (!opts.some(o=>o.value===id)) opts.unshift({value:id, label:(c.meta && c.meta.labels && c.meta.labels[id]) || id}); });
+  return html`<${Combo} multi value=${val} ariaLabel="Eventos" placeholder="Busca el evento por nombre…" onChange=${v=>{ const labels = {}; v.forEach(id=>{ const e = evs.find(x=>String(x.id)===id); labels[id] = e ? e.Name : ((c.meta && c.meta.labels && c.meta.labels[id]) || id); }); onChange(v, labels); }} options=${opts}/>`;
+}
 async function zohoSearch(module, criteria, fields){
   const mcp = caps.mcp; if (!mcp) throw {code:"capability_disabled"};
+  const ev = String(criteria||"").match(EV_RE);
+  if (ev){
+    const ids = await eventDealIds(ev[1].split(",").filter(Boolean));
+    const fl = String(fields||"").split(",").filter(f=>f && f!=="Eventos_asociados").join(",");
+    let rows = [];
+    for (let k=0; k<ids.length; k+=100){ const r = await zohoSearch(module, criteria.replace(EV_RE, `(id:in:${ids.slice(k,k+100).join(",")})`), fl); rows = rows.concat(r.rows); }
+    return {rows, truncated:false};
+  }
   let all = [], page = 1, more = true;
   while (more && page <= 5){
     const r = await mcp.callTool(ZOHO, "searchRecords", {path_variables:{module}, query_params:{criteria, fields, per_page:200, page}}, {cache:false});
@@ -3077,7 +3133,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     const st = once ? null : stageOfAnchor(cad.anchor);
     const stField = st ? (STAGE_DATE[mod.key]||{})[st] : null;
     const aField = once ? null : st ? stField : (cad.anchor===ENROLLED ? null : cad.anchor);
-    const extraF = cad.criteria.conditions.map(c=>c.field).filter(f=>f!=="Tag");
+    const extraF = cad.criteria.conditions.map(c=>c.field).filter(f=>f!=="Tag" && f!=="Eventos_asociados");
     const fields = [...new Set(mod.select.concat(aField?[aField]:[], extraF, ["Territorio"]))].join(",");
     const {rows, truncated} = await zohoSearch(mod.key, crit, fields);
     const today = new Date().toISOString();
@@ -4190,6 +4246,7 @@ function CondRows({conds, mod, meta, mut, first, joiner}){
             ? html`<span className="row" style=${{gap:6}}><input className="in" style=${{width:90}} type="number" min="0" value=${c.value} aria-label="Días" onChange=${e=>mut(arr=>{arr[k].value=e.target.value;})}/><span className="muted">días</span></span>`
             : html`<input className="in" type="date" value=${String(c.value||"").slice(0,10)} aria-label="Fecha" onChange=${e=>mut(arr=>{arr[k].value=e.target.value;})}/>`)
         : f.type==="boolean" ? html`<select className="sel" value=${String(c.value)} aria-label="Valor" onChange=${e=>mut(arr=>{arr[k].value=e.target.value;})}><option value="true">Sí</option><option value="false">No</option></select>`
+        : f.type==="event" ? html`<${EventPick} c=${c} onChange=${(ids, labels)=>mut(arr=>{ arr[k].value = ids; arr[k].op = "in"; arr[k].meta = {...(arr[k].meta||{}), labels}; })}/>`
         : f.type==="owner" ? html`<${OwnerPick} c=${c} onChange=${(ids, labels)=>mut(arr=>{ arr[k].value = ids; if (arr[k].op!=="not_in") arr[k].op = "in"; arr[k].meta = {...(arr[k].meta||{}), labels}; })}/>`
         : f.type==="picklist" ? html`<${Combo} multi value=${Array.isArray(c.value)?c.value:(c.value?[c.value]:[])} ariaLabel="Valores" placeholder="Elige uno o varios…" onChange=${v=>mut(arr=>{arr[k].value=v; arr[k].op=pickOp(f, arr[k].op);})} options=${f.options.map(o=>({value:o, label:o}))}/>`
         : tagOpts ? html`<${Combo} multi value=${[].concat(c.value||[]).filter(Boolean)} ariaLabel="Etiquetas" placeholder="Elige una o varias…" onChange=${v=>mut(arr=>{arr[k].value=v; arr[k].op="in";})} options=${[].concat(c.value||[]).filter(x=>x && !tagOpts.includes(x)).concat([...tagOpts].sort((a,b)=>a.localeCompare(b,"es",{sensitivity:"base"}))).map(o=>({value:o, label:o}))}/>`

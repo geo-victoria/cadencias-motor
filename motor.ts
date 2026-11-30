@@ -300,6 +300,11 @@ function buildCriteria(conds: Cond[]): string | null {
   const parts: string[] = [];
   for (const c of conds ?? []) {
     if (!c?.field || !c.op) continue;
+    if (c.field === EV_FIELD) {
+      const ids = (Array.isArray(c.value) ? c.value : [c.value]).map(String).filter((v) => /^\d+$/.test(v));
+      parts.push(`(__event:${ids.length ? ids.join(",") : "0"})`);
+      continue;
+    }
     if (c.meta?.type === "date" || c.op === "last_days" || c.op === "older_days") {
       const v = zDateVal(c); const op = DATE_OP[c.op];
       if (v && op) parts.push(`(${c.field}:${op}:${escZ(v)})`);
@@ -322,7 +327,30 @@ function buildCriteria(conds: Cond[]): string | null {
   return parts.length === 1 ? parts[0] : "(" + parts.join("and") + ")";
 }
 
-async function searchAll(c: Conn, module: string, criteria: string, fields: string[], maxPages = 10) {
+/* «Evento asociado» (Tratos): es un campo de varios eventos que Zoho no deja filtrar.
+   Se buscan los tratos del evento en el módulo de enlace y se filtran por id, de a 100. */
+const EV_FIELD = "Eventos_asociados";
+const EV_RE = /\(__event:([0-9,]+)\)/;
+async function eventDealIds(c: Conn, evIds: string[]): Promise<string[]> {
+  const crit = evIds.length === 1 ? `(Eventos_asociados:equals:${evIds[0]})` : "(" + evIds.map((id) => `(Eventos_asociados:equals:${id})`).join("or") + ")";
+  const out = new Set<string>();
+  for (let page = 1; page <= 10; page++) {
+    const qs = new URLSearchParams({ criteria: crit, fields: "Deals_asociados,Eventos_asociados", per_page: "200", page: String(page) });
+    const j = await zoho(c, `/Deals_asociados/search?${qs}`);
+    const rows = j.data ?? [];
+    rows.forEach((r: any) => { const id = r?.Deals_asociados?.id; if (id) out.add(String(id)); });
+    if (!j.info?.more_records || !rows.length) break;
+  }
+  return [...out];
+}
+async function searchAll(c: Conn, module: string, criteria: string, fields: string[], maxPages = 10): Promise<any[]> {
+  const ev = criteria.match(EV_RE);
+  if (ev) {
+    const ids = await eventDealIds(c, ev[1].split(",").filter(Boolean));
+    const out: any[] = [];
+    for (let k = 0; k < ids.length; k += 100) out.push(...await searchAll(c, module, criteria.replace(EV_RE, `(id:in:${ids.slice(k, k + 100).join(",")})`), fields.filter((f) => f !== EV_FIELD), 1));
+    return out;
+  }
   const out: any[] = [];
   for (let page = 1; page <= maxPages; page++) {
     const qs = new URLSearchParams({ criteria, fields: [...new Set(fields)].join(","), per_page: "200", page: String(page) });
@@ -1151,7 +1179,7 @@ async function runSpecCadence(cad: any, conns: Conn[], stats: any, opts: { ignor
     const stage = anchor.startsWith(STAGE_PFX) ? anchor.slice(STAGE_PFX.length) : null;
     const stageDateField = stage ? STAGE_DATE[module]?.[stage] : null;
     const anchorField = stage ? stageDateField : (anchor === ENROLLED ? null : anchor);
-    const fields = [...selectOf(module), ...(anchorField ? [anchorField] : []), ...conds.map((c) => c.field).filter((f) => f !== "Tag")];
+    const fields = [...selectOf(module), ...(anchorField ? [anchorField] : []), ...conds.map((c) => c.field).filter((f) => f !== "Tag" && f !== EV_FIELD)];
     const raws = await searchAll(queryConn, module, criteria, fields);
     const rawById = new Map(raws.map((r) => [String(r.id), r]));
     idSet = new Set(rawById.keys());
