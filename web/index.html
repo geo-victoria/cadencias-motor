@@ -845,6 +845,10 @@ a.btn{text-decoration:none}
 @media (max-width:640px){.share-grid{grid-template-columns:1fr}.share-hero h1{font-size:24px}.share-top{padding:10px 14px}}
 
 .src-seg{margin:0 0 14px}
+.xl-prev th, .xl-prev td{white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
+.xl-prev th.xl-used{background:#e8f4fd;color:#0b5a8a}
+.xl-prev td.xl-used{background:#f3f9fe}
+.xl-tag{display:inline-block;margin-top:3px;font-size:10.5px;font-weight:700;letter-spacing:.02em;text-transform:none;background:#2f9be0;color:#fff;border-radius:999px;padding:1px 7px}
 .xl-map{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
 .xl-f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:var(--fg-2)}
 .xl-f small{font-weight:500;color:var(--fg-3)}
@@ -3586,7 +3590,10 @@ function ExcelSource({cad, upd, mod, refresh}){
   const stats = L ? listStats(cad) : null; const people = L ? listRows(cad) : [];
   const zohoCh = cad.settings.channel !== "hubspot";
   const setMap = (k, v)=>{ upd(c=>{ c.list.map[k] = v; c.list.at = new Date().toISOString(); }); refresh && refresh(); };
-  const colOpts = [{value:"", label:"— Ninguna —"}, ...((L && L.columns)||[]).map(c=>({value:c, label:c}))];
+  const sampleOf = c => { const r = ((L && L.rows)||[]).find(r => String(r[c]||"").trim()); return r ? String(r[c]).trim().slice(0,32) : ""; };
+  const colOpts = [{value:"", label:"— Ninguna —"}, ...((L && L.columns)||[]).map(c=>{ const ex = sampleOf(c); return {value:c, label: ex ? c+" · ej.: "+ex : c}; })];
+  const XL_ROLE = {email:"Correo", name:"Nombre", company:"Empresa", ownerName:"Ejecutivo", ownerEmail:"Correo del ejecutivo", meeting:"Link de agendamiento"};
+  const roleOf = c => Object.keys(XL_ROLE).filter(k => L && L.map && L.map[k] === c).map(k => XL_ROLE[k]);
   return html`<div className="card pad base-card">
     <h3>Tu archivo</h3>
     <p className="muted" style=${{marginTop:0,fontSize:13.5}}>Sube un Excel (.xlsx) o CSV con una fila de encabezados. Se usa la primera hoja, hasta ${LIST_MAX.toLocaleString("es")} filas. Es una lista fija: si cambias la lista, vuelve a subir el archivo.</p>
@@ -3610,9 +3617,13 @@ function ExcelSource({cad, upd, mod, refresh}){
       </div>
       ${!L.map.email && html`<div className="alert bad"><${I} n="alert"/><span>Elige qué columna tiene el correo.</span></div>`}
       ${L.map.meeting && people.length>0 && (()=>{ const miss = people.filter(p=>!p.meeting).length; return html`<div className=${"alert"+(miss?" warn":"")} style=${{marginTop:10}}><${I} n=${miss?"alert":"info"}/><span>${miss ? html`<b>${miss} ${plural(miss,"persona","personas")}</b> no ${plural(miss,"tiene","tienen")} un link de agendamiento válido (debe empezar con https://). Si el correo lleva el botón, a ${plural(miss,"ella","ellas")} les llegará sin destino.` : html`Todas las personas tienen link de agendamiento.`} Para usarlo en el correo, escribe <b>#</b> y elige «Link de agendamiento», o pídele a la IA «agrega un botón para agendar reunión».</span></div>`; })()}
-      ${people.length>0 && html`<div className="tbl-wrap compact" style=${{maxHeight:240,marginTop:10}}><table style=${{minWidth:0}}><thead><tr><th>Nombre</th><th>Correo</th><th>Empresa</th><th>Ejecutivo</th></tr></thead>
-        <tbody>${people.slice(0,8).map(p=>html`<tr key=${p.id}><td>${p.contact||"—"}</td><td>${p.email}</td><td>${p.account||"—"}</td><td>${p.owner||p.ownerEmail||"—"}</td></tr>`)}</tbody></table></div>
-        ${people.length>8 && html`<p className="muted" style=${{fontSize:12.5,margin:"6px 0 0"}}>Y ${people.length-8} más.</p>`}`}
+      ${(L.rows||[]).length>0 && html`<h4 className="wz-sub" style=${{marginTop:16}}>Así se ve tu archivo</h4>
+        <p className="muted" style=${{fontSize:12.5,margin:"-4px 0 8px"}}>Todas las columnas, primeras ${Math.min(10,(L.rows||[]).length)} filas. Las columnas en azul son las que elegiste arriba; desliza hacia el lado para ver el resto.</p>
+        <div className="tbl-wrap compact xl-prev" style=${{maxHeight:320,overflow:"auto"}}><table style=${{minWidth:0,width:"max-content"}}><thead><tr>
+          ${L.columns.map(c=>{ const r = roleOf(c); return html`<th key=${c} className=${r.length?"xl-used":""}><div>${c}</div>${r.length>0 && html`<span className="xl-tag">${r.join(" · ")}</span>`}</th>`; })}
+        </tr></thead>
+        <tbody>${L.rows.slice(0,10).map((row,i)=>html`<tr key=${i}>${L.columns.map(c=>html`<td key=${c} className=${roleOf(c).length?"xl-used":""} title=${String(row[c]||"")}>${String(row[c]||"").trim() || html`<span className="muted">—</span>`}</td>`)}</tr>`)}</tbody></table></div>
+        ${(L.rows||[]).length>10 && html`<p className="muted" style=${{fontSize:12.5,margin:"6px 0 0"}}>Y ${(L.rows.length-10).toLocaleString("es")} filas más.</p>`}`}
       <div className="alert" style=${{marginTop:14,marginBottom:0}}><${I} n="info"/><span>${isProspect(cad)
         ? html`<b>Prospección externa:</b> no se busca a nadie en Zoho ahora. Al activar, cada persona de este archivo se crea como <b>prospecto a tu nombre</b> y recibe la cadencia por ${zohoCh ? "Zoho" : "HubSpot"}. Quien ya exista en Zoho no se duplica y queda fuera.`
         : zohoCh
