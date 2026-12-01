@@ -24,6 +24,9 @@ const FN_OWNER = /^select public\.(sync_cadence|run_cadence_now|request_exec_syn
 const FN_CTRL = /^select public\.control_stats\('(?:[^']|'')*'\) as r;?$/;
 // siguientes pasos (quién abrió y no respondió): administradores y lectores ven todo; el resto, solo lo suyo
 const FN_NEXT = /^select public\.next_steps\('((?:[^']|'')*)'\) as r;?$/;
+// KPI de prospección: administradores y lectores ven a todos; el resto, solo lo suyo. Marcar cadencias y la meta: solo administradores
+const FN_KPI = /^select public\.kpi_prospect\('((?:[^']|'')*)'\) as r;?$/;
+const FN_KMARK = /^select public\.kpi_mark\('(?:[^']|'')*'\) as r;?$/;
 
 async function cfgList(key: string): Promise<string[]> {
   const { data } = await db.from("app_config").select("value").eq("key", key).maybeSingle();
@@ -169,7 +172,17 @@ async function sql(q: string, isOwner: boolean, email = "", isViewer = false) {
     if (error) throw new E("engine", error.message, 500);
     return { result: "<x>\n" + JSON.stringify(data ?? []) + "\n</x>" };
   }
-  if (!(FIXED.has(t) || FN_ANY.test(t) || FN_READ.test(t) || (FN_OWNER.test(t) && isOwner) || (FN_CTRL.test(t) && isOwner))) {
+  const kp = t.match(FN_KPI);
+  if (kp) {
+    let p: any = {}; try { p = JSON.parse(kp[1].replace(/''/g, "'")); } catch { p = {}; }
+    if (!isOwner && !isViewer) p.who = email;
+    const lit = JSON.stringify({ weeks: Number(p.weeks) || 8, who: String(p.who ?? "") }).replace(/'/g, "''");
+    const { data, error } = await db.rpc("app_exec", { q: `select public.kpi_prospect('${lit}') as r;` });
+    if (error) throw new E("engine", error.message, 500);
+    return { result: "<x>\n" + JSON.stringify(data ?? []) + "\n</x>" };
+  }
+  if (FN_KMARK.test(t) && !isOwner) throw new E("permission_denied", "Solo quien administra la herramienta puede cambiar la meta o qué cadencias cuentan.", 403);
+  if (!(FIXED.has(t) || FN_ANY.test(t) || FN_READ.test(t) || (FN_OWNER.test(t) && isOwner) || (FN_CTRL.test(t) && isOwner) || (FN_KMARK.test(t) && isOwner))) {
     if (FN_CTRL.test(t)) throw new E("permission_denied", "El panel de control es solo para quienes administran la herramienta.", 403);
     if (FN_OWNER.test(t)) throw new E("permission_denied", "Solo quien administra la herramienta puede activar o pausar envíos.", 403);
     throw new E("permission_denied", "Consulta no permitida.", 403);

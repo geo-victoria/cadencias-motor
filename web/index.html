@@ -845,6 +845,45 @@ a.btn{text-decoration:none}
 @media (max-width:640px){.share-grid{grid-template-columns:1fr}.share-hero h1{font-size:24px}.share-top{padding:10px 14px}}
 
 .src-seg{margin:0 0 14px}
+.kpi-tiles{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+.kpi-tiles .v small{font-size:14px;color:var(--fg-3);font-weight:600}
+.kpi-h{font-family:var(--font-display);font-size:16px;margin:22px 0 10px}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px}
+.kpi-ex{padding:14px 16px;border-top:4px solid var(--border)}
+.kpi-ex.ok{border-top-color:var(--ok-fg)}.kpi-ex.mid{border-top-color:var(--yellow)}.kpi-ex.low{border-top-color:var(--bad-fg)}
+.kx-h{display:flex;gap:10px;align-items:center}
+.kx-h b{display:block;font-size:14.5px}.kx-h small{display:block;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
+.kx-av{width:36px;height:36px;border-radius:50%;background:var(--blue-50);color:var(--blue);display:grid;place-items:center;font-weight:800;font-size:13px;flex:none}
+.kx-badge{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;background:var(--bg-sunken);color:var(--fg-2)}
+.kx-badge.ok{background:var(--ok-bg);color:var(--ok-fg)}.kx-badge.mid{background:var(--yellow-50);color:#9a6b00}.kx-badge.low{background:var(--bad-bg);color:var(--bad-fg)}
+.kx-body{display:flex;gap:12px;align-items:center;margin-top:10px}
+.kx-f{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12.5px;color:var(--fg-2)}
+.kpi-ring .kr-bg{fill:none;stroke:var(--bg-sunken);stroke-width:9}
+.kpi-ring .kr-fg{fill:none;stroke-width:9;stroke-linecap:round;stroke:var(--fg-4);transition:stroke-dasharray .6s var(--ease)}
+.kpi-ring.ok .kr-fg{stroke:var(--ok-fg)}.kpi-ring.mid .kr-fg{stroke:var(--yellow)}.kpi-ring.low .kr-fg{stroke:var(--bad-fg)}
+.kpi-ring .kr-n{font:800 22px var(--font-display);fill:var(--fg-1)}.kpi-ring .kr-g{font-size:10.5px;fill:var(--fg-3)}
+.kpi-bars{width:100%;height:auto;display:block}
+.kpi-bars .kb{fill:var(--fg-4)}.kpi-bars .kb.ok{fill:var(--ok-fg)}.kpi-bars .kb.mid{fill:var(--yellow)}.kpi-bars .kb.low{fill:var(--bad-fg)}
+.kpi-bars .kb{opacity:.55}.kpi-bars .kb.cur{opacity:1}
+.kpi-bars .kb-goal{stroke:var(--blue);stroke-width:1.2;stroke-dasharray:4 3}
+.kpi-bars .kb-ax{font-size:9.5px;fill:var(--fg-3)}
+.kpi-heat-wrap{overflow-x:auto;padding:0}
+.kpi-heat{border-collapse:separate;border-spacing:4px;width:100%;font-size:13px}
+.kpi-heat th{font-size:11.5px;color:var(--fg-3);font-weight:600;white-space:nowrap;padding:6px 4px;text-align:center}
+.kpi-heat th:first-child,.kpi-heat td:first-child{text-align:left;padding-left:10px;white-space:nowrap}
+.kpi-heat td{text-align:center;padding:7px 4px;border-radius:6px;min-width:46px}
+.kh{font-weight:700}
+.kh.ok{background:var(--ok-bg);color:var(--ok-fg)}.kh.mid{background:var(--yellow-100);color:#8a5d00}.kh.low{background:var(--bad-bg);color:var(--bad-fg)}.kh.z{background:var(--bg-muted);color:var(--fg-4)}
+.kh-t{font-weight:800}.kh-sum td{color:var(--fg-2);font-weight:700;border-top:1px solid var(--border)}
+.kpi-leg{display:flex;gap:14px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--fg-2)}
+.kpi-leg i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:5px;vertical-align:-2px}
+.kpi-goal-in{display:flex;gap:6px;align-items:center;font-size:13px}.kpi-goal-in .in{width:70px;padding:5px 8px}
+.kpi-cads{margin-bottom:14px}
+.kpi-mark-box{margin-top:12px}
+.kpi-cad-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:6px;max-height:320px;overflow:auto}
+.kpi-cad{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;cursor:pointer}
+.kpi-cad.on{border-color:var(--ok-bd);background:var(--ok-bg)}.kpi-cad small{display:block;font-size:11.5px}
+.empty-k{text-align:left}
 .apk{max-width:720px}
 .apk svg{width:16px;height:16px;flex:none}
 .apk .btn.icon svg{width:18px;height:18px}
@@ -2478,11 +2517,12 @@ function App(){
     <aside className="side">
       <div className="brand"><span dangerouslySetInnerHTML=${{__html:ISO}}></span><div><b>Cadencias</b><small>Seguimiento comercial</small></div></div>
       <button className=${"side-help"+(view.name==="help"?" on":"")} onClick=${()=>nav("help")} aria-current=${view.name==="help"?"page":null}><span className="sh-ic"><${I} n="info"/></span><span><b>Cómo usar</b><small>Guía en 5 minutos</small></span></button>
-      <button className=${"nav "+(!["results","setup","help","outbox","contact","alerts","control","next"].includes(view.name)?"on":"")} onClick=${()=>nav("list")}><${I} n="mail"/>Cadencias${reqs.filter(r=>r.status==="pending").length>0 && html`<span className="nbadge" title="Solicitudes de activación pendientes">${reqs.filter(r=>r.status==="pending").length}</span>`}</button>
+      <button className=${"nav "+(!["results","setup","help","outbox","contact","alerts","control","next","kpi"].includes(view.name)?"on":"")} onClick=${()=>nav("list")}><${I} n="mail"/>Cadencias${reqs.filter(r=>r.status==="pending").length>0 && html`<span className="nbadge" title="Solicitudes de activación pendientes">${reqs.filter(r=>r.status==="pending").length}</span>`}</button>
       <button className=${"nav "+(view.name==="results"?"on":"")} onClick=${()=>nav("results")}><${I} n="chart"/>Resultados</button>
       <button className=${"nav "+(view.name==="contact"?"on":"")} onClick=${()=>nav("contact")}><${I} n="search"/>Buscar contacto</button>
       <button className=${"nav "+(view.name==="next"?"on":"")} onClick=${()=>nav("next")}><${I} n="target"/>Siguientes pasos</button>
       <button className=${"nav "+(view.name==="alerts"?"on":"")} onClick=${()=>nav("alerts")}><${I} n="alert"/>Alertas</button>
+      <button className=${"nav "+(view.name==="kpi"?"on":"")} onClick=${()=>nav("kpi")}><${I} n="target"/>KPI de prospección</button>
       ${me.owner && html`<button className=${"nav "+(view.name==="control"?"on":"")} onClick=${()=>nav("control")}><${I} n="chart"/>Control de envíos</button>`}
       <button className=${"nav "+(view.name==="outbox"?"on":"")} onClick=${()=>nav("outbox")}><${I} n="send"/>Mi bandeja de salida</button>
       <button className=${"nav "+(view.name==="setup"?"on":"")} onClick=${()=>nav("setup")}><${I} n="sliders"/>Configuración</button>
@@ -2503,6 +2543,7 @@ function App(){
       ${view.name==="contact" && html`<${ContactSearch} initialQ=${view.q||""} cads=${visCads} onOpen=${c=>setView({name:"edit", cad:c, isNew:false, startAt:999})}/>`}
       ${view.name==="control" && html`<${ControlView} me=${me}/>`}
       ${view.name==="next" && html`<${NextSteps} me=${me}/>`}
+      ${view.name==="kpi" && html`<${KpiView} me=${me} cads=${visCads} onSave=${saveCad}/>`}
       ${view.name==="alerts" && html`<${AlertsView} cads=${visCads} onOpen=${c=>setView({name:"edit", cad:c, isNew:false, startAt:999})}/>`}
       ${view.name==="help" && html`<${HowTo} onStart=${()=>{ setView({name:"list"}); setTimeout(()=>{ const t=document.querySelector(".prompt textarea"); t && t.focus(); }, 80); }}/>`}
 
@@ -3803,6 +3844,11 @@ function WzBase({cad, upd, env, mod, intro, live, liveKey, runLive, sims, refres
           pushToast(st ? "Ahora entran todos los que están en esa etapa" : "Cambié a lista fija: entran todos los que cumplen hoy"); refresh(); }}
         onUseHubspot=${()=>{ upd(c=>{ c.settings.channel = "hubspot"; }); pushToast("Esta cadencia saldrá por HubSpot. Revisa el remitente en el paso 2."); }}/>
     </div>`}
+    <div className="card pad kpi-mark-box">
+      <label className="req-row" style=${{padding:0,cursor:(cad.settings.prospect?"default":"pointer")}}><span className=${"box "+((cad.settings.purpose==="prospeccion"||cad.settings.prospect)?"on":"")}>${(cad.settings.purpose==="prospeccion"||cad.settings.prospect) && html`<${I} n="check"/>`}</span>
+        <input type="checkbox" style=${{display:"none"}} disabled=${!!cad.settings.prospect} checked=${cad.settings.purpose==="prospeccion"||!!cad.settings.prospect} onChange=${e=>{ const v = e.target.checked; upd(c=>{ c.settings.purpose = v ? "prospeccion" : ""; }); refresh && refresh(); }}/>
+        <span className="grow"><b>Es una cadencia de prospección</b><small className="muted" style=${{display:"block"}}>Cuenta para el «KPI de prospección»: contactos nuevos por semana de cada ejecutivo, contra la meta semanal.${cad.settings.prospect ? " Las de Prospección externa cuentan siempre." : ""}</small></span></label>
+    </div>
     <${ExcludeDomains} cad=${cad} upd=${upd}/>
   </div>`;
 }
@@ -5225,6 +5271,103 @@ function NextSteps({me, cads}){
         <p className="muted" style=${{fontSize:12.5,marginTop:10}}>«Veces» suma las aperturas de todos los correos de esa cadencia. Algunos programas de correo abren los mensajes solos (por seguridad), así que una apertura no siempre es una persona leyendo; un clic sí es una señal clara. El teléfono aparece cuando está en Zoho o en el Excel; si no, ábrelo en Zoho.</p>`}
     </div>`;
 }
+/* ---------------- KPI de prospección: contactos nuevos por semana y por ejecutivo, contra la meta ---------------- */
+let KPI_CACHE = {};
+const K_MES = ["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"];
+const kWk = d => { const [y,m,dd] = String(d).split("-").map(Number); return dd+" "+K_MES[m-1]; };
+const kWkRange = d => { const [y,m,dd] = String(d).split("-").map(Number); const a = new Date(y,m-1,dd), b = new Date(y,m-1,dd+4); return a.getDate()+" "+K_MES[a.getMonth()]+" – "+b.getDate()+" "+K_MES[b.getMonth()]; };
+const kName = e => { const k = String(e||"").toLowerCase(); const p = profOf(k); return (p && p.name) || USER_BY[k] || USER_BY[k.replace("@geovictoria.com","@geo-victoria.com")] || prettyMail(e) || e; };
+const kIni = n => String(n||"?").split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0].toUpperCase()).join("");
+const kLvl = (n, goal) => !n ? "z" : n >= goal ? "ok" : n >= goal/2 ? "mid" : "low";
+function KpiRing({n, goal, size=86}){
+  const r = size/2 - 7, c = 2*Math.PI*r, f = Math.min(1, goal ? n/goal : 0);
+  return html`<svg className=${"kpi-ring "+kLvl(n,goal)} width=${size} height=${size} viewBox=${`0 0 ${size} ${size}`} role="img" aria-label=${`${n} de ${goal}`}>
+    <circle cx=${size/2} cy=${size/2} r=${r} className="kr-bg"/>
+    <circle cx=${size/2} cy=${size/2} r=${r} className="kr-fg" strokeDasharray=${`${c*f} ${c}`} transform=${`rotate(-90 ${size/2} ${size/2})`}/>
+    <text x="50%" y="47%" textAnchor="middle" className="kr-n">${n}</text><text x="50%" y="66%" textAnchor="middle" className="kr-g">de ${goal}</text></svg>`;
+}
+function KpiBars({weeks, vals, goal}){
+  const W = 220, H = 64, max = Math.max(goal*1.15, ...vals, 1), bw = W/weeks.length;
+  const y = v => H - (H-4)*(v/max);
+  return html`<svg className="kpi-bars" viewBox=${`0 0 ${W} ${H+14}`} role="img" aria-label="Contactos nuevos por semana">
+    ${weeks.map((w,i)=>{ const v = vals[i]||0; return html`<g key=${w}><title>${kWkRange(w)}: ${v} ${plural(v,"contacto nuevo","contactos nuevos")}</title>
+      <rect x=${i*bw+bw*.18} y=${y(v)} width=${bw*.64} height=${Math.max(v?2:0, H-y(v))} rx="3" className=${"kb "+kLvl(v,goal)+(i===weeks.length-1?" cur":"")}/>
+      ${(i===0 || i===weeks.length-1 || weeks.length<=6) && html`<text x=${i*bw+bw/2} y=${H+12} textAnchor="middle" className="kb-ax">${kWk(w)}</text>`}</g>`; })}
+    <line x1="0" x2=${W} y1=${y(goal)} y2=${y(goal)} className="kb-goal"/>
+  </svg>`;
+}
+function KpiView({me, cads, onSave}){
+  const [weeks, setWeeks] = useState(8); const [mine, setMine] = useState(false); const [showCads, setShowCads] = useState(false);
+  const [goalIn, setGoalIn] = useState(""); const [busy, setBusy] = useState("");
+  const all = me.owner || me.viewer;
+  const key = weeks+"|"+(all && !mine ? "" : me.email||"");
+  const [st, setSt] = useState(KPI_CACHE[key] ? {state:"done", r:KPI_CACHE[key]} : {state:"loading"});
+  const [, force] = useState(0);
+  useEffect(()=>{ let ok = true; loadProfiles().then(()=>{ if (ok) force(x=>x+1); }); return ()=>{ ok = false; }; },[]);
+  const load = async ()=>{ setSt(s=>({...s, state: s.r ? "refresh" : "loading"}));
+    try { if (!(await checkReach())) throw {code:"capability_disabled"}; const r = await sbJson(`select public.kpi_prospect(${sqlStr(JSON.stringify({weeks, who: all && !mine ? "" : (me.email||"")}))}) as r;`); KPI_CACHE[key] = r; setSt({state:"done", r}); }
+    catch(e){ setSt(s=>({state:"error", err: engineErr(e), r:s.r})); } };
+  useEffect(()=>{ if (me.ready) load(); },[key, me.ready]);
+  const mark = async (c, on)=>{ setBusy(c.id);
+    try { await onSave({...c, settings:{...c.settings, purpose: on ? "prospeccion" : ""}}); await sbJson(`select public.kpi_mark(${sqlStr(JSON.stringify({cad:c.id, on}))}) as r;`); KPI_CACHE = {}; await load(); pushToast(on ? "La cadencia ahora cuenta para el KPI" : "La cadencia ya no cuenta para el KPI"); }
+    catch(e){ pushToast(engineErr(e), "bad"); } setBusy(""); };
+  const saveGoal = async ()=>{ const g = Math.round(Number(goalIn)); if (!(g>0)) return; setBusy("goal");
+    try { await sbJson(`select public.kpi_mark(${sqlStr(JSON.stringify({goal:g}))}) as r;`); KPI_CACHE = {}; setGoalIn(""); await load(); pushToast("Meta semanal actualizada"); } catch(e){ pushToast(engineErr(e), "bad"); } setBusy(""); };
+  const r = st.r || {}; const goal = r.goal || 40; const W = r.weeks || [];
+  const cur = W[W.length-1], prev = W[W.length-2];
+  const execs = {}; (r.rows||[]).forEach(x=>{ const e = execs[x.ex] || (execs[x.ex] = {ex:x.ex, wk:{}, n:0, opened:0, replied:0}); e.wk[x.wk] = (e.wk[x.wk]||0) + x.n; e.n += x.n; e.opened += x.opened; e.replied += x.replied; });
+  const list = Object.values(execs).sort((a,b)=>(b.wk[cur]||0)-(a.wk[cur]||0) || b.n-a.n);
+  const sumWk = w => list.reduce((s,e)=>s+(e.wk[w]||0),0);
+  const tot = list.reduce((s,e)=>s+e.n,0), op = list.reduce((s,e)=>s+e.opened,0), rp = list.reduce((s,e)=>s+e.replied,0);
+  const hit = list.filter(e=>(e.wk[cur]||0)>=goal).length;
+  const avgWk = list.length && W.length ? Math.round(tot / (list.length*W.length)) : 0;
+  const prospCads = (cads||[]).filter(c=>!c.demo && c.status!=="archivada");
+  const isP = c => (c.settings && (c.settings.purpose==="prospeccion" || c.settings.prospect));
+  if (!me.ready) return html`<div className="top"><h1>KPI de prospección</h1></div><div className="wrap"><div className="muted">Cargando…</div></div>`;
+  return html`<div className="top"><h1>KPI de prospección</h1><div className="sp"></div>
+      <button className="btn sm ghost" onClick=${load} disabled=${st.state==="loading"||st.state==="refresh"}><${I} n="refresh"/>${st.state==="refresh" ? "Actualizando…" : "Actualizar"}</button></div>
+    <div className="wrap">
+      <p className="muted" style=${{margin:"0 0 14px",maxWidth:780}}><b>Contactos nuevos</b> = personas que recibieron el primer correo de una cadencia de prospección esa semana (lunes a domingo, hora CDMX). La meta es <b>${goal} por ejecutivo a la semana</b>.</p>
+      <div className="ctrl-bar">
+        <div className="seg" role="radiogroup" aria-label="Semanas">${[[4,"4 semanas"],[8,"8 semanas"],[12,"12 semanas"],[26,"6 meses"]].map(([k,l])=>html`<button key=${k} role="radio" aria-checked=${weeks===k} className=${weeks===k?"on":""} onClick=${()=>setWeeks(k)}>${l}</button>`)}</div>
+        ${all && html`<div className="seg">${[[false,"Todo el equipo"],[true,"Solo lo mío"]].map(([k,l])=>html`<button key=${String(k)} className=${mine===k?"on":""} onClick=${()=>setMine(k)}>${l}</button>`)}</div>`}
+        <span className="ctrl-sp"></span>
+        ${me.owner && html`<span className="kpi-goal-in"><span className="muted">Meta semanal</span><input className="in" type="number" min="1" placeholder=${String(goal)} value=${goalIn} onChange=${e=>setGoalIn(e.target.value)} aria-label="Meta semanal por ejecutivo"/><button className="btn sm" disabled=${!goalIn || busy==="goal"} onClick=${saveGoal}>Guardar</button></span>`}
+        ${me.owner && html`<button className="btn sm ghost" onClick=${()=>setShowCads(v=>!v)}><${I} n="sliders"/>Qué cadencias cuentan</button>`}
+      </div>
+      ${showCads && me.owner && html`<div className="card pad kpi-cads">
+        <b>Cadencias que cuentan para el KPI</b>
+        <p className="muted" style=${{margin:"4px 0 10px",fontSize:13}}>Marca las cadencias de prospección. Las de «Prospección externa» cuentan siempre. También se puede marcar al crear la cadencia, en el paso «A quién va».</p>
+        <div className="kpi-cad-list">${prospCads.map(c=>{ const on = !!isP(c); const forced = !!(c.settings && c.settings.prospect);
+          return html`<label key=${c.id} className=${"kpi-cad"+(on?" on":"")}><input type="checkbox" checked=${on} disabled=${forced || busy===c.id} onChange=${e=>mark(c, e.target.checked)}/><span className="grow">${c.name}<small className="muted">${prettyMail(c.createdBy||"") || ""}${forced ? " · Prospección externa" : ""}</small></span>${busy===c.id && html`<span className="spin"></span>`}</label>`; })}</div>
+      </div>`}
+      ${st.state==="error" && html`<div className="alert bad"><${I} n="alert"/><div>${st.err} <button className="linkbtn inline" onClick=${load}>Reintentar</button></div></div>`}
+      ${!st.r ? html`<div className="res-kpis">${[0,1,2,3].map(k=>html`<div key=${k} className="rk"><i className="skl w60"></i><i className="skl w40"></i></div>`)}</div>` : html`
+        <div className="res-kpis kpi-tiles">
+          <div className="rk"><div className="eyebrow">Esta semana${cur ? " · "+kWk(cur) : ""}</div><div className="v data">${cNf(sumWk(cur))}</div><div className="r">contactos nuevos</div></div>
+          <div className="rk"><div className="eyebrow">Semana pasada</div><div className="v data">${cNf(sumWk(prev))}</div><div className="r">${prev ? kWkRange(prev) : "—"}</div></div>
+          <div className="rk"><div className="eyebrow">Cumplen la meta</div><div className="v data">${hit}<small> de ${list.length}</small></div><div className="r">ejecutivos (${goal}+)</div></div>
+          <div className="rk"><div className="eyebrow">Promedio semanal</div><div className="v data">${avgWk}</div><div className="r">por ejecutivo</div></div>
+          <div className="rk"><div className="eyebrow">Abrieron</div><div className="v data">${cPct(op, tot)}</div><div className="r">${cNf(op)} de ${cNf(tot)}</div></div>
+          <div className="rk"><div className="eyebrow">Respondieron</div><div className="v data">${cPct(rp, tot)}</div><div className="r">${cNf(rp)} ${plural(rp,"respuesta","respuestas")}</div></div>
+        </div>
+        ${!list.length ? html`<div className="card pad empty-k"><b>Todavía no hay contactos nuevos en este periodo.</b><p className="muted" style=${{margin:"6px 0 0"}}>${(r.cads||[]).length ? "Las cadencias de prospección marcadas no enviaron primeros correos en estas semanas." : "Ninguna cadencia está marcada como de prospección."}${me.owner ? " Usa «Qué cadencias cuentan» para marcarlas." : ""}</p></div>` : html`
+        <h3 className="kpi-h">Por ejecutivo · esta semana</h3>
+        <div className="kpi-grid">${list.map(e=>{ const n = e.wk[cur]||0; const nm = kName(e.ex); const left = Math.max(0, goal-n);
+          return html`<div key=${e.ex} className=${"card kpi-ex "+kLvl(n,goal)}>
+            <div className="kx-h"><span className="kx-av" aria-hidden="true">${kIni(nm)}</span><div className="grow"><b>${nm}</b><small className="muted">${e.ex}</small></div>
+              <span className=${"kx-badge "+kLvl(n,goal)}>${n>=goal ? "Meta cumplida" : n ? "Faltan "+left : "Sin envíos"}</span></div>
+            <div className="kx-body"><${KpiRing} n=${n} goal=${goal}/><div className="grow"><${KpiBars} weeks=${W} vals=${W.map(w=>e.wk[w]||0)} goal=${goal}/></div></div>
+            <div className="kx-f"><span><b>${cNf(e.n)}</b> en ${W.length} semanas</span><span><b>${cPct(e.opened,e.n)}</b> abrió</span><span><b>${cPct(e.replied,e.n)}</b> respondió</span></div>
+          </div>`; })}</div>
+        <h3 className="kpi-h">Semana a semana</h3>
+        <div className="card kpi-heat-wrap"><table className="kpi-heat"><thead><tr><th>Ejecutivo</th>${W.map(w=>html`<th key=${w} title=${kWkRange(w)}>${kWk(w)}</th>`)}<th>Total</th></tr></thead>
+          <tbody>${list.map(e=>html`<tr key=${e.ex}><td><b>${kName(e.ex)}</b></td>${W.map(w=>{ const v = e.wk[w]||0; return html`<td key=${w} className=${"kh "+kLvl(v,goal)} title=${`${kWkRange(w)}: ${v} de ${goal}`}>${v||"·"}</td>`; })}<td className="kh-t">${cNf(e.n)}</td></tr>`)}
+            <tr className="kh-sum"><td>Equipo</td>${W.map(w=>html`<td key=${w}>${cNf(sumWk(w))}</td>`)}<td className="kh-t">${cNf(tot)}</td></tr></tbody></table></div>
+        <div className="kpi-leg"><span><i className="kh ok"></i>${goal} o más</span><span><i className="kh mid"></i>${Math.ceil(goal/2)} a ${goal-1}</span><span><i className="kh low"></i>menos de ${Math.ceil(goal/2)}</span><span><i className="kh z"></i>sin envíos</span></div>`}
+        ${(r.cads||[]).length>0 && html`<p className="muted" style=${{fontSize:12.5,marginTop:12}}>Cuentan ${(r.cads||[]).length} ${plural((r.cads||[]).length,"cadencia","cadencias")}: ${(r.cads||[]).map(c=>c.name).join(" · ")}.</p>`}`}
+    </div>`;
+}
 /* ---------------- Panel de control (solo administradores): volumen de envíos por día, semana o mes ---------------- */
 let CTRL_CACHE = {};
 const cYmd = d => { const z = n => String(n).padStart(2,"0"); return d.getFullYear()+"-"+z(d.getMonth()+1)+"-"+z(d.getDate()); };
@@ -5466,6 +5609,7 @@ function Palette({cads, onAction}){
     {k:"contact", t:"Buscar un contacto", s:"¿En qué cadencia está un correo?", ic:"users"},
     {k:"alerts", t:"Alertas", s:"Contactos en más de una cadencia", ic:"alert"},
     {k:"next", t:"Siguientes pasos", s:"Quién abrió o hizo clic y no ha respondido: para llamar", ic:"target"},
+    {k:"kpi", t:"KPI de prospección", s:"Contactos nuevos por semana y por ejecutivo, contra la meta", ic:"target"},
     {k:"control", t:"Control de envíos", s:"Envíos por día, semana o mes, por plataforma y persona, con bajas", ic:"chart"},
   ];
   const norm = v => String(v||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
