@@ -559,12 +559,22 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
     leadSource = vals.find((v: string) => fold(v) === fold(src)) ?? vals.find((v: string) => fold(v).includes(fold(src)) || fold(src).includes(fold(v))) ?? null;
   } catch { /* sin metadatos */ }
   // ¿ya existen en Zoho? (prospectos y contactos)
+  // Si solo existe como prospecto «No Calificado» (lead antiguo cerrado), se crea un prospecto nuevo; si existe como contacto
+  // o como prospecto en cualquier otro estado, no se duplica.
   const existing = new Map<string, { mod: string; owner: string }>();
+  const oldClosed = new Map<string, string[]>();
+  const isClosed = (st: unknown) => /no\s*calificad|not qualified/i.test(String(st ?? ""));
   for (let i = 0; i < rows.length; i += 10) {
     const chunk = rows.slice(i, i + 10).map((r: any) => String(r.email).trim().toLowerCase());
     const crit = chunk.length === 1 ? `(Email:equals:${escZ(chunk[0])})` : "(" + chunk.map((e: string) => `(Email:equals:${escZ(e)})`).join("or") + ")";
     for (const mod of ["Leads", "Contacts"]) {
-      try { (await searchAll(conn, mod, crit, ["Email", "Owner"], 1)).forEach((x: any) => { const e = String(x.Email ?? "").toLowerCase(); if (e && !existing.has(e)) existing.set(e, { mod, owner: String(x.Owner?.name ?? "") }); }); }
+      try {
+        (await searchAll(conn, mod, crit, mod === "Leads" ? ["Email", "Owner", "Lead_Status"] : ["Email", "Owner"], 1)).forEach((x: any) => {
+          const e = String(x.Email ?? "").toLowerCase(); if (!e) return;
+          if (mod === "Leads" && isClosed(x.Lead_Status)) { oldClosed.set(e, [...(oldClosed.get(e) ?? []), String(x.id)]); return; }
+          if (!existing.has(e)) existing.set(e, { mod, owner: String(x.Owner?.name ?? "") });
+        });
+      }
       catch (e) { if (/bloque/i.test((e as Error).message)) throw e; }
     }
   }
@@ -575,7 +585,8 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
     const data = chunk.map((r: any) => {
       const b = listBase(r);
       const rec: any = { Email: b.email, Last_Name: (b.last || b.first || b.email.split("@")[0]).slice(0, 80), Lead_Status: "1. No contactado",
-        Fuente_del_Lead: src, Description: `Creado desde Cadencias · Prospección externa (${src}) · ${cad.code ?? ""} ${cad.name ?? ""}`.trim().slice(0, 500) };
+        Fuente_del_Lead: src, Description: (`Creado desde Cadencias · Prospección externa (${src}) · ${cad.code ?? ""} ${cad.name ?? ""}`.trim()
+          + (oldClosed.has(b.email) ? ` · Prospecto anterior «No Calificado»: ${oldClosed.get(b.email)!.join(", ")}` : "")).slice(0, 500) };
       if (b.first && b.last) rec.First_Name = b.first.slice(0, 40);
       if (b.account) rec.Company = b.account.slice(0, 100);
       const t = tldTerr(b.email); if (t) rec.Territorio = t;
@@ -607,7 +618,7 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
   });
   for (let i = 0; i < out.length; i += 500) await db.from("enrollments").upsert(out.slice(i, i + 500), { onConflict: "cadence_id,deal_id", ignoreDuplicates: true });
   await db.from("cadences").update({ snapshot_at: new Date().toISOString() }).eq("id", cad.id);
-  stats.prospects_created = created.size; stats.already_in_zoho = existing.size; stats.create_failed = createErr.size;
+  stats.prospects_created = created.size; stats.already_in_zoho = existing.size; stats.reopened_not_qualified = [...created.keys()].filter((e) => oldClosed.has(e)).length; stats.create_failed = createErr.size;
   stats.enrolled = created.size; stats.snapshot = `prospección externa (${src})`;
 }
 async function enrollList(cad: any, spec: any, module: string, steps: any[], conn: Conn, viaHubspot: boolean, biz: boolean, stats: any) {

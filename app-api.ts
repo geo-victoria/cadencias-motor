@@ -227,7 +227,7 @@ Deno.serve(async (req) => {
       case "mcp": {
         if (body.server === "Zoho CRM") return json({ payload: await zohoTool(String(body.tool), body.args) });
         if (body.server === "Supabase" && body.tool === "execute_sql") {
-          const isViewer = !isOwner && /next_steps/.test(String(body.args?.query ?? "")) && (await cfgList("viewer_emails")).includes(email);
+          const isViewer = !isOwner && /next_steps|kpi_prospect/.test(String(body.args?.query ?? "")) && (await cfgList("viewer_emails")).includes(email);
           return json({ payload: await sql(body.args?.query, isOwner, email, isViewer) });
         }
         throw new E("server_not_connected", `Conexión no disponible: ${body.server}`, 400);
