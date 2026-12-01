@@ -3610,7 +3610,7 @@ function ProspectBox({cad, upd}){
         · Si <b>nadie responde</b>, <input type="number" min="0" max="30" className="in days-in" value=${cad.settings.leadCloseDays ?? 3} onClick=${e=>e.stopPropagation()} onChange=${e=>{ const v = Math.max(0, Math.min(30, Number(e.target.value)||0)); upd(c=>{ c.settings.leadCloseDays = v; }); }} aria-label="Días después del último correo"/> días después del último correo → <b>«No Calificado»</b> (motivo «No contestó nunca»).<br/>
         <span className="muted" style=${{fontSize:12.5}}>Si el SDR ya lo movió a otro estado (contactado, calificado…), no se toca. Si responde, la cadencia se detiene y queda como está.</span></span></label>
     <div className="alert info" style=${{margin:"14px 0 0"}}><${I} n="info"/><div>
-      <b>Al activar la cadencia</b>, cada persona del archivo que no exista en Zoho <b>se crea al tiro como prospecto a tu nombre</b> (estado «1. No contactado», con la fuente que elegiste). Quien ya exista en Zoho como prospecto o contacto <b>no se duplica</b> y queda fuera, para no pisar el registro de otro ejecutivo. Máximo 500 personas por cadencia.
+      <b>Al activar la cadencia</b>, cada persona del archivo que no exista en Zoho <b>se crea al tiro como prospecto a tu nombre</b> (estado «1. No contactado», con la fuente que elegiste). Quien ya exista en Zoho como contacto, o como prospecto en cualquier estado, <b>no se duplica</b> y queda fuera, para no pisar el registro de otro ejecutivo. <b>Excepción:</b> si su prospecto anterior está en «No Calificado», se crea un <b>prospecto nuevo a tu nombre</b> (el antiguo queda igual). Máximo 500 personas por cadencia.
     </div></div>
   </div>`;
 }
