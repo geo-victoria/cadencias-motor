@@ -884,6 +884,18 @@ a.btn{text-decoration:none}
 .kpi-cad{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;cursor:pointer}
 .kpi-cad.on{border-color:var(--ok-bd);background:var(--ok-bg)}.kpi-cad small{display:block;font-size:11.5px}
 .empty-k{text-align:left}
+.ck{margin:14px 0 4px;border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:var(--bg-muted)}
+.ck-h{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:14px}
+.ck-sum{font-size:12.5px;font-weight:700;padding:2px 9px;border-radius:999px}
+.ck-sum.bad{background:var(--bad-bg);color:var(--bad-fg)}.ck-sum.warn{background:var(--yellow-50);color:#9a6b00}.ck-sum.ok{background:var(--ok-bg);color:var(--ok-fg)}
+.ck-ai-l{font-size:12px}
+.ck-list{list-style:none;margin:10px 0 4px;padding:0;display:flex;flex-direction:column;gap:8px}
+.ck-i{display:flex;gap:9px;align-items:flex-start;font-size:13px;line-height:1.4}
+.ck-i b{font-weight:700}.ck-i small{display:block;color:var(--fg-2);font-size:12.5px;margin-top:2px;word-break:break-word}
+.ck-dot{flex:none;width:9px;height:9px;border-radius:50%;margin-top:5px;background:var(--fg-4)}
+.ck-i.bad .ck-dot{background:var(--bad-fg)}.ck-i.warn .ck-dot{background:var(--yellow)}.ck-i.info .ck-dot{background:var(--blue)}
+.ck-ai{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--blue-50);color:var(--blue);vertical-align:1px}
+.ck-ok{border-color:var(--bad-bd)!important;background:var(--bad-bg)!important}
 .apk{max-width:720px}
 .apk svg{width:16px;height:16px;flex:none}
 .apk .btn.icon svg{width:18px;height:18px}
@@ -2630,12 +2642,179 @@ function Approvals({reqs, cads, env, onOpen, onSave}){
   </section>`;
 }
 
+/* ---------------- Revisión automática antes de activar o aprobar: lista, historial, remitentes, clientes, fechas y textos ---------------- */
+const CK_MES = {enero:0,febrero:1,marzo:2,abril:3,mayo:4,junio:5,julio:6,agosto:7,septiembre:8,setiembre:8,octubre:9,noviembre:10,diciembre:11};
+const CK_DIA = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
+const CK_TLD = {mx:"México",cl:"Chile",ar:"Argentina",co:"Colombia",pe:"Perú",br:"Brasil",gt:"Guatemala",cr:"Costa Rica",ec:"Ecuador",uy:"Uruguay",py:"Paraguay",bo:"Bolivia",sv:"El Salvador",hn:"Honduras",ni:"Nicaragua",pa:"Panamá",do:"República Dominicana",ve:"Venezuela",es:"España",pr:"Puerto Rico"};
+const CK_TYPO = [/\.(coma|con|cm|cpm|comm|om|ocm|vom|xom|co\.m|com\.co\.mx)$/i, /@(gmial|gmai|gamil|gnail|gmal|hotmial|hotmal|hotmai|homail|outlok|outllok|yaho|yahooo)\./i, /\.(org|com|net)\.com$/i, /\.com\.com$/i, /[^\x00-\x7F]/];
+const ckTxt = h => { const s = String(h||""); if (!/[<&]/.test(s)) return s; try { return new DOMParser().parseFromString(s, "text/html").body.textContent || ""; } catch(e){ return s.replace(/<[^>]+>/g," "); } };
+const ckYmd = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+const ckFmt = d => d.getDate()+" "+["ene","feb","mar","abr","may","jun","jul","ago","sep","oct","nov","dic"][d.getMonth()];
+const ckNorm = s => normTxt(s).replace("miercoles","miércoles").replace("sabado","sábado");
+function ckDates(text){
+  const out = []; const t = String(text||"");
+  const DIA = "(lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)"; const MES = "(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)";
+  const mk = (dd, mm, wd, raw) => { const now = new Date(); let y = now.getFullYear(); let d = new Date(y, CK_MES[mm.toLowerCase()], Number(dd)); if (d < new Date(now.getTime() - 60*86400000)) d = new Date(y+1, CK_MES[mm.toLowerCase()], Number(dd)); if (d.getDate() !== Number(dd)) return; out.push({d, wd: wd ? ckNorm(wd) : null, raw: raw.trim()}); };
+  for (const m of t.matchAll(new RegExp("(?:"+DIA+"[\\s,]+)?(\\d{1,2})\\s+(?:de\\s+)?"+MES, "gi"))) mk(m[2], m[3], m[1], m[0]);
+  for (const m of t.matchAll(new RegExp(MES+"\\s+(\\d{1,2})(?![\\d:])(?:[\\s\\S]{0,25}?"+DIA+")?", "gi"))) mk(m[2], m[1], m[3], m[0]);
+  const seen = new Set(); return out.filter(x => { const k = ckYmd(x.d)+"|"+(x.wd||""); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+function ckAddDays(d, n, biz){ const x = new Date(d); if (!biz){ x.setDate(x.getDate()+n); return x; } let k = 0; while (k < n){ x.setDate(x.getDate()+1); if (x.getDay()!==0 && x.getDay()!==6) k++; } return x; }
+function ckSendDate(cad, s){
+  if (s.req && s.req.sendAt){ const t = sendAtMs(s.req.sendAt); if (!isNaN(t)) return {d:new Date(t), exact:true}; }
+  if (isList(cad) || (cad.settings.enrollMode==="once" && cad.anchor===ENROLLED)) return {d: ckAddDays(new Date(), Number(s.day)||0, isBiz(cad)), exact:false};
+  return null;
+}
+function ckTextIssues(cad){
+  const items = []; const steps = cad.steps || []; const biz = isBiz(cad);
+  steps.forEach((s, i) => {
+    const n = i+1; const txt = ckTxt(s.subject)+" \n "+ckTxt(s.body);
+    if (String(s.note||"").trim()) items.push({lvl:"warn", t:`Correo ${n}: tiene una nota pendiente`, d:`«${String(s.note).trim().slice(0,160)}». Si ya está resuelta, bórrala.`});
+    if (!String(s.subject||"").trim()) items.push({lvl:"bad", t:`Correo ${n}: no tiene asunto`});
+    if (/^\s*(re|rv|fw|fwd)\s*:/i.test(s.subject||"") && (i===0 || (Number(s.day)-Number(steps[i-1].day)) > 10)) items.push({lvl:"warn", t:`Correo ${n}: el asunto empieza con «${String(s.subject).split(":")[0]}:»`, d: i===0 ? "Es el primer correo: no es una respuesta a nada." : "Simula una respuesta, pero sale más de 10 días después del correo anterior: se nota forzado."});
+    if (i>0){ const gap = Number(s.day)-Number(steps[i-1].day); if (gap > 15 && !(s.req && s.req.sendAt)) items.push({lvl:"warn", t:`Correo ${n}: sale ${gap} ${dayWord(gap,biz)} después del anterior`, d:"Es un plazo largo para una cadencia; la persona probablemente ya no recuerda el correo anterior."}); }
+    const sd = ckSendDate(cad, s); const dates = ckDates(txt);
+    dates.forEach(x => {
+      if (x.wd && CK_DIA[x.d.getDay()] !== x.wd) items.push({lvl:"bad", t:`Correo ${n}: «${x.raw}» no coincide`, d:`El ${ckFmt(x.d)} de ${x.d.getFullYear()} es ${CK_DIA[x.d.getDay()]}, no ${x.wd}.`});
+      if (sd && ckYmd(x.d) < ckYmd(sd.d)) items.push({lvl: sd.exact ? "bad" : "warn", t:`Correo ${n}: menciona el ${ckFmt(x.d)}, pero sale ${sd.exact ? "el" : "aprox. el"} ${ckFmt(sd.d)}`, d:"Llegaría después de esa fecha."});
+    });
+    if (sd && /\bma[nñ]ana\b/i.test(txt) && dates.length){
+      const tom = ckAddDays(sd.d, 1, false);
+      if (sd.exact && !dates.some(x => ckYmd(x.d)===ckYmd(tom))) items.push({lvl:"bad", t:`Correo ${n}: dice «mañana», pero sale el ${CK_DIA[sd.d.getDay()]} ${ckFmt(sd.d)}`, d:`Desde ese día, «mañana» es el ${CK_DIA[tom.getDay()]} ${ckFmt(tom)}, no ${dates.map(x=>(x.wd?x.wd+" ":"")+ckFmt(x.d)).join(" ni ")}. Cambia el día de envío o el texto.`});
+      else if (!sd.exact) items.push({lvl:"warn", t:`Correo ${n}: dice «mañana»`, d:"Este correo no tiene fecha fija de envío: «mañana» depende del día en que salga. Mejor pon una fecha fija de envío o nombra el día."});
+    }
+  });
+  return items;
+}
+async function ckZohoLookup(cad, emails){
+  const ok = emails.filter(e => !/[(),\\]/.test(e)).slice(0, 600);
+  const own = {}, deals = {};
+  const mod = isList(cad) ? (cad.module==="Deals" ? "Contacts" : cad.module) : cad.module;
+  const ef = mod==="Deals" ? "Contact_Email" : "Email";
+  for (let i = 0; i < ok.length; i += 100){
+    const ch = ok.slice(i, i+100).join(",");
+    if (cad.settings.channel!=="hubspot" && isList(cad)){
+      try { const r = await zohoSearch(mod, `(${ef}:in:${ch})`, `${ef},Owner`); (r.rows||[]).forEach(x => { const e = String(x[ef]||"").toLowerCase(); if (e && !own[e] && x.Owner) own[e] = {name:x.Owner.name, email:String(x.Owner.email||"").toLowerCase()}; }); } catch(e){}
+    }
+    if (cad.module!=="Deals" || isList(cad)){
+      try { const r = await zohoSearch("Deals", `(Contact_Email:in:${ch})`, "Contact_Email,Stage,Owner"); (r.rows||[]).forEach(x => { const e = String(x.Contact_Email||"").toLowerCase(); if (!e) return; (deals[e] = deals[e] || []).push({stage:String(x.Stage||""), owner:x.Owner ? x.Owner.name : "", ownerEmail:x.Owner ? String(x.Owner.email||"").toLowerCase() : ""}); }); } catch(e){}
+    }
+  }
+  return {own, deals, checked: ok.length};
+}
+const ckList = (arr, n=8) => arr.length ? arr.slice(0,n).join(", ") + (arr.length>n ? ` y ${arr.length-n} más` : "") : "";
+async function runCadenceCheck(cad, rows){
+  const items = []; const people = (rows && rows.length ? rows : (isList(cad) ? listRows(cad) : [])).filter(x => x && x.email);
+  const emails = [...new Set(people.map(x => String(x.email).toLowerCase()))];
+  const creator = String(cad.createdBy || (window.__GV_WEB && window.__GV_WEB.email) || "").toLowerCase();
+  // 1) la lista
+  if (isList(cad) && cad.list){
+    const m = cad.list.map || {}; const raw = (cad.list.rows||[]).map(r => String(r[m.email]||"").trim());
+    const bad = raw.filter(e => e && !EMAIL_RE.test(e.toLowerCase()));
+    if (bad.length) items.push({lvl:"warn", t:`${bad.length} ${plural(bad.length,"fila tiene","filas tienen")} un correo que no sirve (se salta)`, d: ckList(bad.map(e=>e.replace(/\s+/g," ")),5)});
+  }
+  const typo = emails.filter(e => CK_TYPO.some(re => re.test(e)));
+  if (typo.length) items.push({lvl:"warn", t:`${typo.length} ${plural(typo.length,"correo parece","correos parecen")} mal escrito${typo.length>1?"s":""}`, d: ckList(typo)});
+  const internal = emails.filter(e => /@(geovictoria|geo-victoria)\./.test(e));
+  if (internal.length) items.push({lvl:"warn", t:`${internal.length} ${plural(internal.length,"correo es","correos son")} de GeoVictoria`, d: ckList(internal)});
+  const countries = cadCountries(cad).length ? cadCountries(cad) : (terrOfMail(creator) || []);
+  if (countries.length){
+    const out = emails.filter(e => { const t = e.split(".").pop(); if (/@(gmail|hotmail|outlook|live|yahoo|icloud|msn|aol|prodigy)\./.test(e)) return false; return CK_TLD[t] && !countries.some(c => terrNorm(c)===terrNorm(CK_TLD[t])); });
+    if (out.length){ const by = {}; out.forEach(e => { const c = CK_TLD[e.split(".").pop()]; by[c] = (by[c]||0)+1; });
+      items.push({lvl:"warn", t:`${out.length} ${plural(out.length,"correo es","correos son")} de otro país (por el dominio)`, d: Object.entries(by).map(([c,k])=>`${c}: ${k}`).join(" · ")+" — "+ckList(out,5)+`. La cadencia es para ${andJoin(countries)}.`}); }
+  }
+  // 2) historial en la herramienta
+  let hist = null;
+  if (emails.length && await checkReach()){
+    try { hist = await sbJson(`select public.cadence_check(${sqlStr(JSON.stringify({src:cad.id, emails:emails.slice(0,3000)}))}) as r;`); } catch(e){ hist = null; }
+  }
+  if (hist){
+    if ((hist.unsub||[]).length) items.push({lvl:"bad", t:`${hist.unsub.length} ${plural(hist.unsub.length,"persona se dio","personas se dieron")} de baja antes`, d: ckList(hist.unsub)+". Sácalas de la lista."});
+    if ((hist.bounced||[]).length) items.push({lvl:"warn", t:`${hist.bounced.length} ${plural(hist.bounced.length,"correo rebotó","correos rebotaron")} antes`, d: ckList(hist.bounced)+". Conviene sacarlos: suben la tasa de rebote."});
+    (hist.overlap||[]).forEach(o => items.push({lvl:"warn", t:`${o.n} ${plural(o.n,"persona está","personas están")} en «${o.name}»${o.cst==="paused"?" (pausada)":""}`, d:`Una persona solo puede estar en una cadencia activa: ${plural(o.n,"esta persona podría quedar","estas personas podrían quedar")} fuera. Ej.: ${ckList(o.sample||[],3)}.`}));
+    if (hist.recent > 0) items.push({lvl:"info", t:`${hist.recent} ${plural(hist.recent,"persona recibió","personas recibieron")} otro correo nuestro en los últimos 14 días`});
+  }
+  // 3) remitentes y clientes (Zoho)
+  let zl = null; if (emails.length && caps.mcp){ try { zl = await ckZohoLookup(cad, emails); } catch(e){ zl = null; } }
+  const conns = hist && Array.isArray(hist.connected) ? hist.connected.map(x=>String(x).toLowerCase()) : null;
+  const st = cad.settings;
+  if (st.channel!=="hubspot"){
+    if (st.sender==="owner"){
+      const owners = {}; people.forEach(p => { const e = String(p.email).toLowerCase(); const o = isList(cad) ? (zl && zl.own[e]) : (p.ownerEmail ? {name:p.owner, email:String(p.ownerEmail).toLowerCase()} : null); if (!o || !o.email) return; const k = o.email; (owners[k] = owners[k] || {name:o.name, n:0}).n++; });
+      const others = Object.entries(owners).filter(([e]) => !sameMail(e, creator));
+      if (others.length && creator){ const tot = others.reduce((a,[,o])=>a+o.n,0); items.push({lvl:"warn", t:`${tot} ${plural(tot,"correo saldría","correos saldrían")} desde otros ejecutivos`, d:`El remitente es el dueño de cada registro en Zoho: ${others.sort((a,b)=>b[1].n-a[1].n).slice(0,6).map(([,o])=>`${o.name} (${o.n})`).join(", ")}. Si deben salir de quien crea la cadencia, cambia el remitente a «Un usuario de Zoho».`}); }
+      if (conns){ const nc = Object.entries(owners).filter(([e]) => !conns.includes(e.replace("@geo-victoria.com","@geovictoria.com"))); if (nc.length){ const tot = nc.reduce((a,[,o])=>a+o.n,0); items.push({lvl:"bad", t:`${tot} ${plural(tot,"correo quedará trabado","correos quedarán trabados")}: su remitente no ha conectado Zoho`, d: nc.map(([,o])=>`${o.name} (${o.n})`).join(", ")}); } }
+    } else if (st.sender==="user" && st.senderEmail && conns && !conns.includes(String(st.senderEmail).toLowerCase())){
+      items.push({lvl:"bad", t:`${st.senderName || st.senderEmail} no ha conectado su Zoho`, d:"Ningún correo saldrá hasta que lo conecte (Mi bandeja de salida → Conectar mi Zoho)."});
+    }
+  }
+  if (zl){
+    const clients = [], open = [];
+    Object.entries(zl.deals).forEach(([e, ds]) => {
+      if (ds.some(d => /factur|ganad|won|cliente/i.test(d.stage))) clients.push(e);
+      const mine = st.channel!=="hubspot" && st.sender==="user" ? String(st.senderEmail||"").toLowerCase() : creator;
+      const o = ds.find(d => !/perdid|lost|factur|ganad|won|cliente/i.test(d.stage) && d.ownerEmail && !sameMail(d.ownerEmail, mine));
+      if (o) open.push(`${e} (${o.owner}: ${o.stage})`);
+    });
+    if (clients.length) items.push({lvl:"bad", t:`${clients.length} ${plural(clients.length,"persona es cliente","personas son clientes")} hoy (trato facturando o ganado)`, d: ckList(clients)+". Revisa si el mensaje tiene sentido para un cliente."});
+    if (open.length) items.push({lvl:"warn", t:`${open.length} ${plural(open.length,"persona tiene","personas tienen")} un trato abierto con otro ejecutivo`, d: ckList(open,6)});
+    if (zl.checked < emails.length) items.push({lvl:"info", t:`En Zoho revisé los primeros ${zl.checked} de ${emails.length} correos`});
+  }
+  // 4) textos y fechas
+  items.push(...ckTextIssues(cad));
+  return items;
+}
+async function runCadenceAI(cad){
+  if (!caps.sample) return null;
+  const steps = (cad.steps||[]).map((s,i) => ({correo:i+1, cuando: s.req && s.req.sendAt ? "fecha fija "+s.req.sendAt+" (hora CDMX)" : "día "+s.day+(isBiz(cad)?" hábil":"")+" desde que entra", asunto: s.subject||"", texto: ckTxt(s.body).replace(/\s+/g," ").slice(0,2500)}));
+  try {
+    const out = await caps.sample.json([{role:"user", content:`Eres el revisor de calidad de las cadencias de correo de GeoVictoria (software de control de asistencia, LATAM). Hoy es ${new Date().toISOString().slice(0,10)}. Revisa esta cadencia antes de que se envíe a clientes reales y señala SOLO problemas concretos que valga la pena corregir:
+- Datos o afirmaciones que podrían ser incorrectos o estar desactualizados (leyes, fechas de entrada en vigencia, cifras, «somos los únicos», certificaciones). No afirmes el dato correcto si no estás seguro: di qué hay que verificar.
+- Fechas, días de la semana o palabras como «mañana» / «hoy» que no calcen con cuándo sale cada correo.
+- Menciones a adjuntos, imágenes, enlaces o botones que no están, y texto de relleno o instrucciones olvidadas.
+- Mezcla de «tú» y «usted» entre correos, saludo sin nombre, asuntos con «Re:» que no son respuesta.
+- Un nombre de cadencia poco profesional (queda guardado en Zoho).
+No señales gustos de estilo. Máximo 8 puntos. Responde SOLO JSON: {"items":[{"nivel":"rojo"|"amarillo","correo":número o null,"problema":"...","sugerencia":"..."}]}. Si no hay nada, {"items":[]}.
+Cadencia: ${JSON.stringify({nombre:cad.name, pais:cadCountries(cad), canal:cad.settings.channel, correos:steps})}`}], {modelTier:"default", cache:false});
+    return ((out && out.items) || []).slice(0,8).map(x => ({lvl: x.nivel==="rojo" ? "bad" : "warn", t: (x.correo ? `Correo ${x.correo}: ` : "") + String(x.problema||""), d: String(x.sugerencia||""), ai:true}));
+  } catch(e){ return null; }
+}
+function CadenceCheck({cad, rows, onBad, title}){
+  const [st, setSt] = useState({loading:true, items:[], ai:null, aiLoading:!!caps.sample});
+  const [open, setOpen] = useState(false);
+  const key = cad.id+"|"+(cad.updatedAt||"")+"|"+((rows||[]).length);
+  const run = ()=>{ let alive = true;
+    setSt({loading:true, items:[], ai:null, aiLoading:!!caps.sample});
+    runCadenceCheck(cad, rows).then(items => { if (alive) setSt(s => ({...s, loading:false, items})); }).catch(()=>{ if (alive) setSt(s => ({...s, loading:false, items:[{lvl:"info", t:"No pude completar la revisión automática."}]})); });
+    if (caps.sample) runCadenceAI(cad).then(ai => { if (alive) setSt(s => ({...s, ai, aiLoading:false})); });
+    return ()=>{ alive = false; }; };
+  useEffect(run, [key]);
+  const all = [...st.items, ...(st.ai||[])];
+  const bad = all.filter(x=>x.lvl==="bad").length, warn = all.filter(x=>x.lvl==="warn").length;
+  useEffect(()=>{ onBad && onBad(st.loading ? -1 : bad); }, [bad, st.loading]);
+  const order = {bad:0, warn:1, info:2};
+  const show = [...all].sort((a,b)=>order[a.lvl]-order[b.lvl]);
+  const shown = open ? show : show.slice(0, 6);
+  return html`<div className="ck">
+    <div className="ck-h"><b>${title || "Revisión automática"}</b>
+      ${st.loading ? html`<span className="muted"><span className="spin"></span> Revisando lista, historial y Zoho…</span>`
+        : html`<span className=${"ck-sum "+(bad?"bad":warn?"warn":"ok")}>${bad ? `${bad} para corregir` : ""}${bad && warn ? " · " : ""}${warn ? `${warn} para revisar` : ""}${!bad && !warn ? "Sin problemas" : ""}</span>`}
+      ${st.aiLoading && !st.loading && html`<span className="muted ck-ai-l"><span className="spin"></span> La IA está leyendo los correos…</span>`}</div>
+    ${!st.loading && html`<ul className="ck-list">${shown.map((x,i)=>html`<li key=${i} className=${"ck-i "+x.lvl}><span className="ck-dot"></span><div><b>${x.t}</b>${x.ai && html`<span className="ck-ai">IA · verifícalo</span>`}${x.d && html`<small>${x.d}</small>`}</div></li>`)}</ul>
+      ${show.length > 6 && html`<button className="linkbtn" onClick=${()=>setOpen(v=>!v)}>${open ? "Ver menos" : `Ver ${show.length-6} más`}</button>`}`}
+  </div>`;
+}
 /* Resumen de una solicitud para aprobar: cuándo sale, de dónde salen las personas, filtros, quién la pide */
 function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide}){
   const [, force] = useState(0);
   useEffect(()=>{ let ok = true; loadProfiles().then(()=>{ if (ok) force(x=>x+1); }); return ()=>{ ok = false; }; },[]);
   useEffect(()=>{ const k = e=>{ if (e.key==="Escape") onClose(); }; window.addEventListener("keydown", k); return ()=>window.removeEventListener("keydown", k); },[]);
   const mod = modOf(c); const list = isList(c); const biz = isBiz(c);
+  const [zrows, setZrows] = useState(list ? null : undefined);
+  useEffect(()=>{ if (list) return; let ok = true; const crit = buildCriteria(c.criteria.conditions, mod);
+    if (!crit || !caps.mcp){ setZrows(null); return; }
+    zohoSearch(mod.key, crit, [...new Set(mod.select.concat(["Territorio"]))].join(",")).then(r => { if (ok) setZrows((r.rows||[]).map(x => ({...mod.map(x), terr:x.Territorio||""}))); }).catch(()=>{ if (ok) setZrows(null); });
+    return ()=>{ ok = false; }; },[c.id]);
   const edited = c.updatedAt && r.cadUpdatedAt && c.updatedAt > r.cadUpdatedAt;
   const terr = territoryProblem(c, r.by, false, false);
   const stops = stopText(c);
@@ -2665,6 +2844,7 @@ function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide}){
     <h4 className="apk-h">A quién le llega</h4>
     <p className="apk-lead">${trigSentence(c)}.</p>
     <${AudienceReview} cad=${c} rows=${null} n=${r.n || null} title="Criterios"/>
+    ${zrows===undefined ? html`<div className="ck"><div className="ck-h"><b>Revisión automática</b><span className="muted"><span className="spin"></span> Consultando Zoho…</span></div></div>` : html`<${CadenceCheck} cad=${c} rows=${zrows}/>`}
     <h4 className="apk-h">Calendario de correos</h4>
     <ol className="apk-steps">${steps.map((s,i)=>{ const cond = reqText(s, i, c); return html`<li key=${s.id||i}><span className="apk-n">${i+1}</span><div className="grow"><b>${s.subject || html`<span className="bad-t">(sin asunto)</span>`}</b><small>${when(s)}${cond && cond!=="siempre" ? " · se envía "+cond : ""}</small></div></li>`; })}</ol>
     <p className="muted" style=${{fontSize:12.5,margin:"6px 0 0"}}>${stops.length ? "Sale antes de la cadencia si " + stops.join(", ") + "." : "Cada correo se envía una sola vez."}</p>
@@ -3225,8 +3405,9 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     else setAct({err:"No se pudo activar. Intenta de nuevo."});
   };
   const [realChk, setRealChk] = useState(null); const [typed, setTyped] = useState("");
+  const [ckBad, setCkBad] = useState(-1); const [ckOk, setCkOk] = useState(false);
   const askReal = async ()=>{
-    setTyped(""); setAct("real"); setRealChk({loading:true});
+    setTyped(""); setAct("real"); setRealChk({loading:true}); setCkBad(-1); setCkOk(false);
     const canEngine = await checkEngine();
     if (!canEngine) setRealChk({loading:true, requestMode:true});
     const rows = live.state==="done" && live.key===liveKey ? live.rows : await runLive();
@@ -3382,6 +3563,8 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       ${terrProb && html`<div className="alert bad"><${I} n="alert"/><div><b>Fuera de territorio.</b> ${terrProb.msg} ${terrProb.kind!=="noprofile" && html`<button className="linkbtn inline" onClick=${()=>{ setCad(c=>{ const n = clone(c); fixTerritory(n, terrProb.mine); return normalizeCadence(n); }); setDirty(true); setAct(null); setW(0); }}>Corregir el filtro en el paso 1</button>`}</div></div>`}
       ${!(cad.real && cad.real.id) && nameProblem(cad) && html`<div className="alert bad"><${I} n="alert"/><div>${nameProblem(cad)} Cámbialo en «Nombre de la cadencia», arriba en esta misma página.</div></div>`}
       <${AudienceReview} cad=${cad} rows=${isList(cad) ? null : realChk.rows} n=${realChk.n}/>
+      <${CadenceCheck} cad=${cad} rows=${realChk.rows} onBad=${setCkBad}/>
+      ${ckBad>0 && html`<label className="aud-ok ck-ok"><input type="checkbox" checked=${ckOk} onChange=${e=>setCkOk(e.target.checked)}/><span>Vi lo que está <b>para corregir</b> en la revisión automática y aun así quiero seguir.</span></label>`}
       <label className="aud-ok"><input type="checkbox" checked=${!!realChk.audOk} onChange=${e=>{ const v = e.target.checked; setRealChk(r=>({...r, audOk:v})); }}/><span>Revisé los filtros y los países: es a quien le quiero escribir.</span></label>
       <div className="real-sum">
         <div><span>Hoy entrarían</span><b>${realChk.n} ${plural(realChk.n,"persona","personas")}</b></div>
@@ -3401,8 +3584,8 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       <div className="row" style=${{justifyContent:"flex-end",marginTop:20}}>
         <button className="btn ghost" onClick=${()=>setAct(null)}>Cancelar</button>
         ${realChk && realChk.requestMode
-          ? html`<button className="btn primary" disabled=${realChk.loading || !realChk.audOk || !!terrProb || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${()=>sendRequest(cad.real && cad.real.status==="active" ? "update" : "activate", typed)}><${I} n="send"/>Enviar solicitud</button>`
-          : html`<button className="btn primary" disabled=${!realChk || realChk.loading || realChk.blocked || !realChk.audOk || !!terrProb || typed.trim().toUpperCase()!=="ACTIVAR" || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${goReal}><${I} n="send"/>Enviar de verdad</button>`}
+          ? html`<button className="btn primary" disabled=${realChk.loading || !realChk.audOk || ckBad<0 || (ckBad>0 && !ckOk) || !!terrProb || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${()=>sendRequest(cad.real && cad.real.status==="active" ? "update" : "activate", typed)}><${I} n="send"/>Enviar solicitud</button>`
+          : html`<button className="btn primary" disabled=${!realChk || realChk.loading || realChk.blocked || !realChk.audOk || ckBad<0 || (ckBad>0 && !ckOk) || !!terrProb || typed.trim().toUpperCase()!=="ACTIVAR" || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${goReal}><${I} n="send"/>Enviar de verdad</button>`}
       </div>`
     : act==="ask" ? html`
       <div className="sim-ic"><${I} n="zap"/></div>
