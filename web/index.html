@@ -2448,7 +2448,7 @@ function App(){
   const [simsDb, setSimsDb] = useState([]);
   const [reqs, setReqs] = useState([]);
   useEffect(()=>{
-    const read = ()=>{ const h = String(location.hash||""); const m = h.match(/^#ver-([A-Za-z0-9_~.-]+)$/); if (m) setView({name:"share", token:m[1]}); };
+    const read = ()=>{ const h = String(location.hash||""); const m = h.match(/^#ver-([A-Za-z0-9_~.-]+)$/); if (m) setView({name:"share", token:m[1]}); else if (/^#(mi-bandeja|conectar-zoho)$/.test(h)) setView({name:"outbox"}); };
     read(); window.addEventListener("hashchange", read); return ()=>window.removeEventListener("hashchange", read);
   },[]);
 
