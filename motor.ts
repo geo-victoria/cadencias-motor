@@ -1494,7 +1494,7 @@ async function runEngine(trigger: string, cadenceId?: string, ignoreWindow = fal
       const s: any = {};
       let locked = false;
       try {
-        if (Date.now() > deadline) { s.skipped = "sin tiempo en esta revisión: sigue en la próxima"; if (cad.spec?.settings?.channel === "hubspot") chain.push(cad.id); }
+        if (Date.now() > deadline) { s.skipped = "sin tiempo en esta revisión: sigue enseguida en una tanda aparte"; if (cad.spec) chain.push(cad.id); }
         else if (!cad.spec) s.skipped = "formato anterior: vuelve a activarla desde la herramienta";
         else {
           const { data: got } = await db.rpc("try_lock_cadence", { p_id: cad.id, p_secs: 170 });
