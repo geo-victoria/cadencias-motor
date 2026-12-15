@@ -900,7 +900,21 @@ a.btn{text-decoration:none}
 .ck-fix{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px dashed var(--border);font-size:12.5px}
 .ck-from{color:var(--bad-fg);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--bad-fg) 50%,transparent)}
 .ck-to{color:var(--ok-fg);font-weight:600}.ck-arrow{color:var(--fg-3)}
-.ck-fix .btn{margin-left:auto}
+.ck-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.ck-need{padding:8px 10px;border-radius:8px;background:var(--blue-50);color:var(--fg-1);border:1px solid color-mix(in srgb,var(--blue) 25%,transparent)}
+.ck-need.ok{background:var(--ok-bg,transparent);color:var(--ok-fg);border-color:transparent;padding:4px 0}
+.atl-box{margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+.atl-card{margin-bottom:14px}
+.atl{list-style:none;margin:10px 0 0;padding:0 0 0 4px}
+.atl>li{position:relative;padding:0 0 12px 22px;border-left:2px solid var(--border);margin-left:6px}
+.atl>li:last-child{border-left-color:transparent}
+.atl>li::before{content:"";position:absolute;left:-7px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--surface);border:2px solid var(--fg-4)}
+.atl>li.ok::before{border-color:var(--ok-fg);background:var(--ok-fg)}.atl>li.bad::before{border-color:var(--bad-fg);background:var(--bad-fg)}.atl>li.blue::before{border-color:var(--blue)}
+.atl-h{font-size:13.5px}.atl-h .muted{font-size:12.5px}
+.atl-note{display:block;font-size:12.5px;color:var(--fg-2);font-style:italic;margin-top:2px}
+.atl-ai{margin:4px 0 0;padding:0;list-style:none;font-size:12.5px;color:var(--fg-2)}
+.atl-ai li{margin-top:3px}.atl-ai .tag{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;margin-right:6px;background:var(--bg-muted);color:var(--fg-2)}
+.atl-ai .tag.aplicado{background:var(--ok-bg,var(--bg-muted));color:var(--ok-fg)}.atl-ai .tag.ignorado{background:var(--bad-bg);color:var(--bad-fg)}
 .ck-i.done{opacity:.6}.ck-i.done .ck-dot{background:var(--ok-fg)}.ck-ok-t{color:var(--ok-fg)!important;font-weight:700}
 .apk{max-width:720px}
 .apk svg{width:16px;height:16px;flex:none}
@@ -2607,12 +2621,19 @@ const EXAMPLES = [
 ];
 function Approvals({reqs, cads, env, onOpen, onSave}){
   const engineOk = useEngine(env);
-  const pend = (reqs||[]).filter(r=>r.status==="pending").sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  /* aprobador delegado: solo ve y aprueba las solicitudes de las personas que tiene asignadas */
+  const [mine, setMine] = useState(null);
+  useEffect(()=>{ if (!env.ready || engineOk!==false) return; let on = true;
+    (async()=>{ const list = caps.user && caps.user.approverOf ? await caps.user.approverOf().catch(()=>[]) : []; if (!list.length){ if (on) setMine([]); return; }
+      const reach = await checkReach(); if (on) setMine(reach ? list.map(normMail) : []); })();
+    return ()=>{ on=false; }; },[env.ready, engineOk]);
+  const canAll = engineOk===true, canSome = !canAll && !!mine && mine.length>0;
+  const pend = (reqs||[]).filter(r=>r.status==="pending" && (canAll || (canSome && mine.includes(normMail(r.by))))).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
   const names = useNames(pend.map(r=>r.by));
   const [busy, setBusy] = useState(null);
   const [peek, setPeek] = useState(null);
-  if (!engineOk || !pend.length) return null;
-  const decide = async (r, ok)=>{
+  if (!(canAll || canSome) || !pend.length) return null;
+  const decide = async (r, ok, aiDec)=>{
     setBusy(r.id);
     try{
       const by = await whoAmI();
@@ -2623,13 +2644,14 @@ function Approvals({reqs, cads, env, onOpen, onSave}){
         const id = await engineSync(c1, status, {addNew: r.type==="add"});
         await onSave({...c1, status: status==="active" ? "activa" : "pausada", real:{status, id, at:new Date().toISOString()}});
       }
-      await caps.db.doc(`requests/${r.id}`).update({status: ok ? "approved" : "rejected", decidedBy:by||"", decidedAt:new Date().toISOString()});
+      await caps.db.doc(`requests/${r.id}`).update({status: ok ? "approved" : "rejected", decidedBy:by||"", decidedAt:new Date().toISOString(), ...(aiDec ? {decidedAi:{total:aiDec.total, list:aiDec.list}} : {})});
+      await tlAdd(r.cadId, {kind: ok ? "approve" : "reject", what: r.type || "activate", ...(aiDec ? {ai:aiDec.list, aiTotal:aiDec.total} : {})});
       pushToast(ok ? (r.type==="pause" ? "Cadencia pausada" : r.type==="add" ? "Contactos agregados: los nuevos empiezan desde el correo 1" : "Cadencia activada: los correos salen en la próxima revisión") : "Solicitud rechazada");
     }catch(e){ pushToast(engineErr(e), "bad"); }
     setBusy(null);
   };
   return html`<section className="card pad appr">
-    <div className="sec-h"><h3><${I} n="clock"/> ${pend.length} ${plural(pend.length,"solicitud pendiente","solicitudes pendientes")}</h3><span className="muted" style=${{fontSize:12.5}}>Se activan con tu conexión al motor.</span></div>
+    <div className="sec-h"><h3><${I} n="clock"/> ${pend.length} ${plural(pend.length,"solicitud pendiente","solicitudes pendientes")}</h3><span className="muted" style=${{fontSize:12.5}}>${canAll ? "Se activan con tu conexión al motor." : "Ves solo las solicitudes de las personas que te asignaron. Al aprobar, se activan sin pasar por nadie más."}</span></div>
     ${pend.map(r=>{ const c = cads.find(x=>x.id===r.cadId); const edited = c && c.updatedAt && r.cadUpdatedAt && c.updatedAt > r.cadUpdatedAt;
       return html`<div key=${r.id} className="appr-row">
         <div className="grow"><b>${r.type==="pause" ? "Pausar" : r.type==="update" ? "Aplicar cambios a" : r.type==="add" ? "Agregar contactos a" : "Activar"} «${r.name}»</b>
@@ -2640,13 +2662,15 @@ function Approvals({reqs, cads, env, onOpen, onSave}){
         <div className="row" style=${{gap:6,flexWrap:"wrap"}}>
           ${c && html`<button className="btn sm ghost" onClick=${()=>setPeek(r.id)}><${I} n="eye"/>Revisar</button>`}
           <button className="btn sm ghost danger" disabled=${busy===r.id} onClick=${()=>decide(r,false)}>Rechazar</button>
-          <button className="btn sm primary" disabled=${busy===r.id || !c} onClick=${()=>decide(r,true)}>${busy===r.id?html`<span className="spin"></span>`:html`<${I} n="check"/>`}${r.type==="pause"?"Pausar":r.type==="add"?"Aprobar y agregar":"Aprobar y activar"}</button>
+          ${r.type==="pause"
+            ? html`<button className="btn sm primary" disabled=${busy===r.id || !c} onClick=${()=>decide(r,true)}>${busy===r.id?html`<span className="spin"></span>`:html`<${I} n="check"/>`}Pausar</button>`
+            : html`<button className="btn sm primary" disabled=${busy===r.id || !c} title="Antes de aprobar revisas las sugerencias de la IA" onClick=${()=>setPeek(r.id)}><${I} n="check"/>${r.type==="add"?"Revisar y agregar":"Revisar y aprobar"}</button>`}
         </div></div>`; })}
     ${(()=>{ const r = peek && pend.find(x=>x.id===peek); const c = r && cads.find(x=>x.id===r.cadId); if (!r || !c) return null;
       return html`<${ApprovalPeek} r=${r} c=${c} by=${names[r.by] || prettyMail(r.by||"") || "Alguien del equipo"} busy=${busy===r.id}
         onApply=${async f=>{ const n = applyFix(c, f); if (!n) return false; await onSave(n); return true; }}
         onClose=${()=>setPeek(null)} onOpen=${()=>{ setPeek(null); onOpen(c,false,999); }}
-        onDecide=${async ok=>{ await decide(r, ok); setPeek(null); }}/>`; })()}
+        onDecide=${async (ok, aiDec)=>{ await decide(r, ok, aiDec); setPeek(null); }}/>`; })()}
   </section>`;
 }
 
@@ -2811,29 +2835,79 @@ function applyFix(cad, f){
   n.steps[f.step][f.field] = cur.replace(from, to);
   return n;
 }
-function CadenceCheck({cad, rows, onBad, title, onApply}){
+/* ---------------- Historial de la cadencia: quién la pidió, qué decidió con la IA, quién la aprobó y cuándo ---------------- */
+async function tlAdd(cadId, ev){
+  try{ if (!caps.db || !cadId) return; const by = await whoAmI(); const ref = caps.db.doc(`timeline/${cadId}`);
+    const d = await ref.get(); const cur = d && d.exists ? ((d.data()||{}).ev || []) : [];
+    cur.push({at:new Date().toISOString(), by:by||"", ...ev}); await ref.set({cadId, ev:cur.slice(-200)});
+    window.dispatchEvent(new CustomEvent("gv-tl", {detail:cadId})); }catch(e){}
+}
+const TL_WHAT = {activate:"activar", update:"aplicar cambios a", add:"agregar contactos a", pause:"pausar"};
+function tlText(e){
+  const w = TL_WHAT[e.what] || "activar";
+  if (e.kind==="request") return `solicitó ${w} la cadencia`;
+  if (e.kind==="approve") return e.what==="pause" ? "aprobó pausar la cadencia" : `aprobó ${w==="activar" ? "y activó" : w} la cadencia`;
+  if (e.kind==="reject") return "rechazó la solicitud";
+  if (e.kind==="activate") return e.what==="update" ? "aplicó cambios al envío real" : "activó el envío real";
+  if (e.kind==="pause") return "pausó el envío real";
+  if (e.kind==="cancel") return "canceló su solicitud";
+  return e.kind || "";
+}
+function CadTimeline({cad, compact, title}){
+  const [ev, setEv] = useState(null);
+  const load = ()=>{ if (!caps.db) return; caps.db.doc(`timeline/${cad.id}`).get().then(d => setEv(d && d.exists ? ((d.data()||{}).ev||[]) : [])).catch(()=>setEv([])); };
+  useEffect(()=>{ load(); const h = e => { if (!e.detail || e.detail===cad.id) load(); }; window.addEventListener("gv-tl", h); return ()=>window.removeEventListener("gv-tl", h); },[cad.id]);
+  const list = [...(cad.createdAt ? [{at:cad.createdAt, by:cad.createdBy||"", kind:"created"}] : []), ...(ev||[])].sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  const names = useNames(list.map(e=>e.by));
+  const [open, setOpen] = useState(!compact);
+  if (ev===null || list.length < (compact ? 1 : 2)) return null;
+  const who = e => names[e.by] || prettyMail(e.by||"") || "Alguien del equipo";
+  const cls = e => e.kind==="approve" || e.kind==="activate" ? "ok" : e.kind==="reject" ? "bad" : e.kind==="request" ? "blue" : "";
+  const DEC = {aplicado:"Aplicó", ignorado:"Ignoró", no_aplica:"No aplica"};
+  return html`<section className=${compact ? "atl-box" : "card pad atl-card"}>
+    <div className="row" style=${{gap:10,flexWrap:"wrap"}}><h4 className="grow" style=${{margin:0,fontSize:compact?14:16}}>${title || "Historial de la cadencia"}</h4>
+      <span className="muted" style=${{fontSize:12.5}}>${list.length} ${plural(list.length,"evento","eventos")}</span>
+      <button className="linkbtn" onClick=${()=>setOpen(o=>!o)}>${open ? "Ocultar" : "Ver"}</button></div>
+    ${open && html`<ol className="atl">${list.map((e,k)=>html`<li key=${k} className=${cls(e)}>
+      <div className="atl-h"><b>${who(e)}</b> ${e.kind==="created" ? "creó la cadencia" : tlText(e)} <span className="muted">· ${fmtDT(e.at)}</span></div>
+      ${e.note && html`<span className="atl-note">«${e.note}»</span>`}
+      ${Array.isArray(e.ai) && (e.ai.length > 0 || e.aiTotal > 0) && html`<ul className="atl-ai">
+        ${e.ai.map((a,j)=>html`<li key=${j}><span className=${"tag "+a.dec}>${DEC[a.dec]||a.dec}</span>${a.t}${a.fix && a.dec==="aplicado" ? html` <span className="muted">(«${a.fix.from.slice(0,60)}» → «${a.fix.to.slice(0,60)}»)</span>` : ""}</li>`)}
+        ${e.aiTotal > e.ai.length && html`<li className="muted">${e.aiTotal - e.ai.length} sin decidir</li>`}</ul>`}
+      ${Array.isArray(e.ai) && !e.ai.length && !e.aiTotal && (e.kind==="request" || e.kind==="approve" || e.kind==="activate") && e.what!=="pause" && html`<small className="muted">La IA no dejó sugerencias.</small>`}
+    </li>`)}</ol>`}
+  </section>`;
+}
+const CK_DEC = {aplicado:"Aplicó el cambio", ignorado:"Ignoró la sugerencia", no_aplica:"Marcó «no aplica»"};
+function CadenceCheck({cad, rows, onBad, title, onApply, onDecisions}){
   const [st, setSt] = useState({loading:true, items:[], ai:null, aiLoading:!!caps.sample});
-  const [open, setOpen] = useState(false); const [done, setDone] = useState({}); const [busy, setBusy] = useState(null); const [nonce, setNonce] = useState(0);
+  const [open, setOpen] = useState(false); const [dec, setDec] = useState({}); const [busy, setBusy] = useState(null); const [nonce, setNonce] = useState(0);
   const key = cad.id+"|"+((rows||[]).length)+"|"+nonce;
   const run = ()=>{ let alive = true;
-    setSt({loading:true, items:[], ai:null, aiLoading:!!caps.sample}); setDone({});
+    setSt({loading:true, items:[], ai:null, aiLoading:!!caps.sample}); setDec({});
     runCadenceCheck(cad, rows).then(items => { if (alive) setSt(s => ({...s, loading:false, items})); }).catch(()=>{ if (alive) setSt(s => ({...s, loading:false, items:[{lvl:"info", t:"No pude completar la revisión automática."}]})); });
     if (caps.sample) runCadenceAI(cad).then(ai => { if (alive) setSt(s => ({...s, ai, aiLoading:false})); });
     return ()=>{ alive = false; }; };
   useEffect(run, [key]);
   const all = [...st.items, ...(st.ai||[])].map((x,i)=>({...x, k:i}));
-  const pending = all.filter(x => !done[x.k]);
+  const pending = all.filter(x => !dec[x.k]);
   const bad = pending.filter(x=>x.lvl==="bad").length, warn = pending.filter(x=>x.lvl==="warn").length;
   useEffect(()=>{ onBad && onBad(st.loading ? -1 : bad); }, [bad, st.loading]);
-  const order = {bad:0, warn:1, info:2};
-  const rank = x => done[x.k] ? 9 : x.lvl==="bad" ? 0 : x.fix ? 1 : x.lvl==="warn" ? (x.ai ? 2 : 3) : 4;
+  /* decisiones sobre las sugerencias de la IA: aplicar, ignorar o «no aplica» (quedan en el historial) */
+  const aiItems = all.filter(x => x.ai); const aiLeft = aiItems.filter(x => !dec[x.k]).length;
+  const decKey = JSON.stringify(dec)+"|"+aiItems.length+"|"+st.aiLoading;
+  useEffect(()=>{ onDecisions && onDecisions({wait: !!st.aiLoading, total: aiItems.length, left: aiLeft,
+    list: aiItems.filter(x => dec[x.k]).map(x => ({t:x.t, d:x.d||"", lvl:x.lvl, dec:dec[x.k], fix: x.fix ? {step:x.fix.step, from:x.fix.from.slice(0,200), to:x.fix.to.slice(0,200)} : null}))}); }, [decKey]);
+  const rank = x => dec[x.k] ? 9 : x.lvl==="bad" && !x.ai ? 0 : x.ai && onDecisions ? (x.fix ? 1 : 2) : x.fix ? 1 : x.lvl==="bad" ? 0 : x.lvl==="warn" ? (x.ai ? 3 : 4) : 5;
   const show = [...all].sort((a,b)=>rank(a)-rank(b));
-  const shown = open ? show : show.slice(0, 6);
+  const nShow = Math.max(6, all.filter(x => x.ai && !dec[x.k]).length + all.filter(x => x.lvl==="bad" && !x.ai && !dec[x.k]).length);
+  const shown = open ? show : show.slice(0, nShow);
   const fixable = pending.filter(x => x.fix).length;
   const doFix = async x => { if (!onApply || !x.fix) return; setBusy(x.k);
-    try { const ok = await onApply(x.fix); if (ok !== false){ setDone(d => ({...d, [x.k]:true})); pushToast("Cambio aplicado en el correo " + (x.fix.step+1)); } else pushToast("Ese texto ya cambió: corrígelo a mano.", "bad"); }
+    try { const ok = await onApply(x.fix); if (ok !== false){ setDec(d => ({...d, [x.k]:"aplicado"})); pushToast("Cambio aplicado en el correo " + (x.fix.step+1)); } else pushToast("Ese texto ya cambió: corrígelo a mano.", "bad"); }
     catch(e){ pushToast("No se pudo aplicar el cambio.", "bad"); }
     setBusy(null); };
+  const mark = (x, v) => setDec(d => { const n = {...d}; if (v) n[x.k] = v; else delete n[x.k]; return n; });
   return html`<div className="ck">
     <div className="ck-h"><b>${title || "Revisión automática"}</b>
       ${st.loading ? html`<span className="muted"><span className="spin"></span> Revisando lista, historial y Zoho…</span>`
@@ -2841,15 +2915,18 @@ function CadenceCheck({cad, rows, onBad, title, onApply}){
       ${st.aiLoading && !st.loading && html`<span className="muted ck-ai-l"><span className="spin"></span> La IA está leyendo los correos…</span>`}
       <span className="ctrl-sp"></span>
       ${!st.loading && !st.aiLoading && html`<button className="linkbtn" onClick=${()=>setNonce(n=>n+1)}>Revisar de nuevo</button>`}</div>
-    ${!st.loading && fixable > 0 && onApply && html`<p className="muted ck-help">Las sugerencias con <b>«Aplicar cambio»</b> se corrigen solas en el correo. Las demás hay que revisarlas a mano.</p>`}
-    ${!st.loading && html`<ul className="ck-list">${shown.map(x=>html`<li key=${x.k} className=${"ck-i "+x.lvl+(done[x.k]?" done":"")}><span className="ck-dot"></span><div className="grow">
+    ${!st.loading && onDecisions && aiItems.length > 0 && html`<p className=${"ck-help ck-need"+(aiLeft?"":" ok")}>${aiLeft ? html`<b>Decide qué hacer con ${aiLeft===1 ? "la sugerencia" : `las ${aiLeft} sugerencias`} de la IA</b> para poder seguir: <b>Aplicar cambio</b>, <b>Ignorar</b> (la ves pero la dejas así) o <b>No aplica</b> (la IA se equivocó). Tu decisión queda en el historial de la cadencia.` : html`✓ Ya decidiste sobre todas las sugerencias de la IA. Quedan registradas en el historial.`}</p>`}
+    ${!st.loading && !onDecisions && fixable > 0 && onApply && html`<p className="muted ck-help">Las sugerencias con <b>«Aplicar cambio»</b> se corrigen solas en el correo. Las demás hay que revisarlas a mano.</p>`}
+    ${!st.loading && html`<ul className="ck-list">${shown.map(x=>html`<li key=${x.k} className=${"ck-i "+x.lvl+(dec[x.k]?" done":"")}><span className="ck-dot"></span><div className="grow">
         <b>${x.t}</b>${x.ai && html`<span className="ck-ai">Sugerencia de la IA</span>`}
         ${x.d && html`<small>${x.ai ? html`<b>Qué hacer:</b> ` : ""}${x.d}</small>`}
-        ${x.fix && !done[x.k] && html`<div className="ck-fix"><span className="ck-from">«${x.fix.from.length>90 ? x.fix.from.slice(0,90)+"…" : x.fix.from}»</span><span className="ck-arrow">→</span><span className="ck-to">«${x.fix.to.length>90 ? x.fix.to.slice(0,90)+"…" : x.fix.to}»</span>
-          ${onApply && html`<button className="btn sm blue" disabled=${busy===x.k} onClick=${()=>doFix(x)}>${busy===x.k ? html`<span className="spin"></span>` : html`<${I} n="check"/>`}Aplicar cambio</button>`}</div>`}
-        ${done[x.k] && html`<small className="ck-ok-t">✓ Cambio aplicado</small>`}
+        ${x.fix && !dec[x.k] && html`<div className="ck-fix"><span className="ck-from">«${x.fix.from.length>90 ? x.fix.from.slice(0,90)+"…" : x.fix.from}»</span><span className="ck-arrow">→</span><span className="ck-to">«${x.fix.to.length>90 ? x.fix.to.slice(0,90)+"…" : x.fix.to}»</span></div>`}
+        ${!dec[x.k] && ((x.fix && onApply) || (x.ai && onDecisions)) && html`<div className="ck-acts">
+          ${x.fix && onApply && html`<button className="btn sm blue" disabled=${busy===x.k} onClick=${()=>doFix(x)}>${busy===x.k ? html`<span className="spin"></span>` : html`<${I} n="check"/>`}Aplicar cambio</button>`}
+          ${x.ai && onDecisions && html`<button className="btn sm ghost" onClick=${()=>mark(x,"ignorado")}>Ignorar</button><button className="btn sm ghost" onClick=${()=>mark(x,"no_aplica")}>No aplica</button>`}</div>`}
+        ${dec[x.k] && html`<small className="ck-ok-t">${dec[x.k]==="aplicado" ? "✓ Cambio aplicado" : dec[x.k]==="ignorado" ? "Ignorada: se envía así" : "Marcada como «no aplica»"}${dec[x.k]!=="aplicado" && html` · <button className="linkbtn inline" onClick=${()=>mark(x,null)}>Deshacer</button>`}</small>`}
       </div></li>`)}</ul>
-      ${show.length > 6 && html`<button className="linkbtn" onClick=${()=>setOpen(v=>!v)}>${open ? "Ver menos" : `Ver ${show.length-6} más`}</button>`}`}
+      ${show.length > nShow && html`<button className="linkbtn" onClick=${()=>setOpen(v=>!v)}>${open ? "Ver menos" : `Ver ${show.length-nShow} más`}</button>`}`}
   </div>`;
 }
 /* Resumen de una solicitud para aprobar: cuándo sale, de dónde salen las personas, filtros, quién la pide */
@@ -2859,6 +2936,8 @@ function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide, onApply}){
   useEffect(()=>{ const k = e=>{ if (e.key==="Escape") onClose(); }; window.addEventListener("keydown", k); return ()=>window.removeEventListener("keydown", k); },[]);
   const mod = modOf(c); const list = isList(c); const biz = isBiz(c);
   const [zrows, setZrows] = useState(list ? null : undefined);
+  const [aiDec, setAiDec] = useState(null);
+  const needAi = r.type!=="pause"; const aiOk = !needAi || (!!aiDec && !aiDec.wait && aiDec.left===0);
   useEffect(()=>{ if (list) return; let ok = true; const crit = buildCriteria(c.criteria.conditions, mod);
     if (!crit || !caps.mcp){ setZrows(null); return; }
     zohoSearch(mod.key, crit, [...new Set(mod.select.concat(["Territorio"]))].join(",")).then(r => { if (ok) setZrows((r.rows||[]).map(x => ({...mod.map(x), terr:x.Territorio||""}))); }).catch(()=>{ if (ok) setZrows(null); });
@@ -2879,6 +2958,7 @@ function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide, onApply}){
     </div>
     <div className="apk-req"><${I} n="users"/><span>Solicitada por <b>${by}</b> · ${fmtDT(r.at)}</span></div>
     ${r.note && html`<div className="apk-note">«${r.note}»</div>`}
+    <${CadTimeline} cad=${c} compact=${true} title="Historial: lo que decidió quien la solicita"/>
     ${edited && html`<div className="alert warn" style=${{marginTop:10}}><${I} n="alert"/><div>La cadencia cambió después de la solicitud. Lo que ves aquí es la versión actual.</div></div>`}
     ${terr && html`<div className="alert bad" style=${{marginTop:10}}><${I} n="alert"/><div><b>Fuera de territorio.</b> ${terr.msg}</div></div>`}
     <div className="apk-grid">
@@ -2892,15 +2972,16 @@ function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide, onApply}){
     <h4 className="apk-h">A quién le llega</h4>
     <p className="apk-lead">${trigSentence(c)}.</p>
     <${AudienceReview} cad=${c} rows=${null} n=${r.n || null} title="Criterios"/>
-    ${zrows===undefined ? html`<div className="ck"><div className="ck-h"><b>Revisión automática</b><span className="muted"><span className="spin"></span> Consultando Zoho…</span></div></div>` : html`<${CadenceCheck} cad=${c} rows=${zrows} onApply=${onApply}/>`}
+    ${zrows===undefined ? html`<div className="ck"><div className="ck-h"><b>Revisión automática</b><span className="muted"><span className="spin"></span> Consultando Zoho…</span></div></div>` : html`<${CadenceCheck} cad=${c} rows=${zrows} onApply=${onApply} onDecisions=${needAi ? setAiDec : null}/>`}
     <h4 className="apk-h">Calendario de correos</h4>
     <ol className="apk-steps">${steps.map((s,i)=>{ const cond = reqText(s, i, c); return html`<li key=${s.id||i}><span className="apk-n">${i+1}</span><div className="grow"><b>${s.subject || html`<span className="bad-t">(sin asunto)</span>`}</b><small>${when(s)}${cond && cond!=="siempre" ? " · se envía "+cond : ""}</small></div></li>`; })}</ol>
     <p className="muted" style=${{fontSize:12.5,margin:"6px 0 0"}}>${stops.length ? "Sale antes de la cadencia si " + stops.join(", ") + "." : "Cada correo se envía una sola vez."}</p>
+    ${needAi && !aiOk && html`<p className="muted" style=${{fontSize:12.5,margin:"12px 0 0",textAlign:"right"}}>${!aiDec || aiDec.wait ? "Esperando la revisión de la IA…" : `Para aprobar, decide qué hacer con ${aiDec.left} ${plural(aiDec.left,"sugerencia","sugerencias")} de la IA (arriba, en la revisión automática).`}</p>`}
     <div className="row apk-f">
       <button className="btn ghost" onClick=${onOpen}><${I} n="edit"/>Ver completa y editar</button>
       <span className="grow"></span>
-      <button className="btn ghost danger" disabled=${busy} onClick=${()=>onDecide(false)}>Rechazar</button>
-      <button className="btn primary" disabled=${busy} onClick=${()=>onDecide(true)}>${busy ? html`<span className="spin"></span>` : html`<${I} n="check"/>`}${r.type==="pause"?"Pausar":r.type==="add"?"Aprobar y agregar":"Aprobar y activar"}</button>
+      <button className="btn ghost danger" disabled=${busy} onClick=${()=>onDecide(false, null)}>Rechazar</button>
+      <button className="btn primary" disabled=${busy || !aiOk} title=${aiOk ? "" : "Primero decide qué hacer con cada sugerencia de la IA"} onClick=${()=>onDecide(true, needAi ? aiDec : null)}>${busy ? html`<span className="spin"></span>` : html`<${I} n="check"/>`}${r.type==="pause"?"Pausar":r.type==="add"?"Aprobar y agregar":"Aprobar y activar"}</button>
     </div>
   </div></div>`;
 }
@@ -3453,9 +3534,10 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     else setAct({err:"No se pudo activar. Intenta de nuevo."});
   };
   const [realChk, setRealChk] = useState(null); const [typed, setTyped] = useState("");
-  const [ckBad, setCkBad] = useState(-1); const [ckOk, setCkOk] = useState(false);
+  const [ckBad, setCkBad] = useState(-1); const [ckOk, setCkOk] = useState(false); const [aiDec, setAiDec] = useState(null);
+  const aiDecOk = !!aiDec && !aiDec.wait && aiDec.left===0;
   const askReal = async ()=>{
-    setTyped(""); setAct("real"); setRealChk({loading:true}); setCkBad(-1); setCkOk(false);
+    setTyped(""); setAct("real"); setRealChk({loading:true}); setCkBad(-1); setCkOk(false); setAiDec(null);
     const canEngine = await checkEngine();
     if (!canEngine) setRealChk({loading:true, requestMode:true});
     const rows = live.state==="done" && live.key===liveKey ? live.rows : await runLive();
@@ -3476,7 +3558,9 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     if (cad.demo){ pushToast("Es la cadencia de ejemplo: duplícala desde la portada para activarla."); return; }
     setAct("working");
     try{
+      const wasActive = cad.real && cad.real.status==="active";
       const id = await engineSync({...cad}, "active");
+      tlAdd(cad.id, {kind:"activate", what: wasActive ? "update" : "activate", ai: (aiDec && aiDec.list) || [], aiTotal: (aiDec && aiDec.total) || 0});
       const n = {...cad, status:"activa", activatedAt:new Date().toISOString(), real:{status:"active", id, at:new Date().toISOString()}};
       await onSave(n); setCad(c=>({...c, status:"activa", real:n.real})); setDirty(false);
       setAct({done:true, real:true, n:realChk && realChk.n || 0, total:(realChk && realChk.n || 0)*cad.steps.length});
@@ -3487,11 +3571,13 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     try{
       const by = await whoAmI();
       const n = {...cad}; await onSave(n); setDirty(false);
-      await caps.db.doc(`requests/${cad.id}`).set({cadId:cad.id, name:cad.name, type, note:String(note||"").slice(0,500), by:by||"", at:new Date().toISOString(), status:"pending", cadUpdatedAt:new Date().toISOString(), n:(realChk&&realChk.n)||0});
+      await caps.db.doc(`requests/${cad.id}`).set({cadId:cad.id, name:cad.name, type, note:String(note||"").slice(0,500), by:by||"", at:new Date().toISOString(), status:"pending", cadUpdatedAt:new Date().toISOString(), n:(realChk&&realChk.n)||0,
+        ai: type==="pause" ? null : {total:(aiDec && aiDec.total)||0, list:(aiDec && aiDec.list)||[]}});
+      await tlAdd(cad.id, {kind:"request", what:type, note:String(note||"").slice(0,500), ...(type==="pause" ? {} : {ai:(aiDec && aiDec.list)||[], aiTotal:(aiDec && aiDec.total)||0})});
       setAct({done:true, request:true, type});
     }catch(e){ setAct({err:"No se pudo enviar la solicitud. Intenta de nuevo."}); }
   };
-  const cancelRequest = async ()=>{ try{ await caps.db.doc(`requests/${cad.id}`).delete(); pushToast("Solicitud cancelada"); }catch(e){ pushToast("No se pudo cancelar.","bad"); } };
+  const cancelRequest = async ()=>{ try{ await caps.db.doc(`requests/${cad.id}`).delete(); tlAdd(cad.id, {kind:"cancel"}); pushToast("Solicitud cancelada"); }catch(e){ pushToast("No se pudo cancelar.","bad"); } };
   const [shareLink, setShareLink] = useState(null);
   const [testOpen, setTestOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -3506,7 +3592,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
   };
   const pauseReal = async ()=>{
     if (!(await checkEngine())){ await sendRequest("pause", ""); return; }
-    try{ await engineSync({...cad}, "paused"); const n = {...cad, status:"pausada", real:{...(cad.real||{}), status:"paused"}}; await onSave(n); setCad(c=>({...c, status:"pausada", real:n.real})); pushToast("Envío real pausado: no saldrán más correos de esta cadencia"); }
+    try{ await engineSync({...cad}, "paused"); tlAdd(cad.id, {kind:"pause"}); const n = {...cad, status:"pausada", real:{...(cad.real||{}), status:"paused"}}; await onSave(n); setCad(c=>({...c, status:"pausada", real:n.real})); pushToast("Envío real pausado: no saldrán más correos de esta cadencia"); }
     catch(e){ pushToast(engineErr(e),"bad"); }
   };
   const pause = async ()=>{
@@ -3558,6 +3644,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     <button className="btn sm" disabled=${saving||!dirty} onClick=${()=>save(false)}>${dirty?"Guardar borrador":"Guardado"}</button>
   </div>
   ${cad.real && cad.real.id && html`<div className="wrap crt-wrap"><${CadResultsTop} cad=${cad} onSeeResults=${onSeeResults}/><${CadHistory} cad=${cad}/></div>`}
+  ${!cad.demo && html`<div className="wrap crt-wrap"><${CadTimeline} cad=${cad} compact=${true} title="Historial de aprobación"/></div>`}
   <${Ribbon} cad=${cad} mod=${mod} steps=${steps} wi=${wi} visited=${visited} go=${go} live=${live} liveKey=${liveKey} sims=${sims}
     onAdd=${()=>{ upd(c=>{ const last=c.steps[c.steps.length-1]; c.steps.push({id:uid(),day:(last?last.day:0)+3,subject:"",body:defaultBody(mod),note:"",req:{noReply:true,open:"any",stay:true,conditions:[]},templateName:""}); }); setVisited(v=>Math.max(v, 2+cad.steps.length)); go(2+cad.steps.length); }}/>
   <div className=${"wrap wz slide-"+dir} key=${wi}>
@@ -3611,7 +3698,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       ${terrProb && html`<div className="alert bad"><${I} n="alert"/><div><b>Fuera de territorio.</b> ${terrProb.msg} ${terrProb.kind!=="noprofile" && html`<button className="linkbtn inline" onClick=${()=>{ setCad(c=>{ const n = clone(c); fixTerritory(n, terrProb.mine); return normalizeCadence(n); }); setDirty(true); setAct(null); setW(0); }}>Corregir el filtro en el paso 1</button>`}</div></div>`}
       ${!(cad.real && cad.real.id) && nameProblem(cad) && html`<div className="alert bad"><${I} n="alert"/><div>${nameProblem(cad)} Cámbialo en «Nombre de la cadencia», arriba en esta misma página.</div></div>`}
       <${AudienceReview} cad=${cad} rows=${isList(cad) ? null : realChk.rows} n=${realChk.n}/>
-      <${CadenceCheck} cad=${cad} rows=${realChk.rows} onBad=${setCkBad} onApply=${f=>{ if (!applyFix(cad, f)) return false; setCad(c=>{ const m = applyFix(c, f); return m ? normalizeCadence(m) : c; }); setDirty(true); return true; }}/>
+      <${CadenceCheck} cad=${cad} rows=${realChk.rows} onBad=${setCkBad} onDecisions=${setAiDec} onApply=${f=>{ if (!applyFix(cad, f)) return false; setCad(c=>{ const m = applyFix(c, f); return m ? normalizeCadence(m) : c; }); setDirty(true); return true; }}/>
       ${ckBad>0 && html`<label className="aud-ok ck-ok"><input type="checkbox" checked=${ckOk} onChange=${e=>setCkOk(e.target.checked)}/><span>Vi lo que está <b>para corregir</b> en la revisión automática y aun así quiero seguir.</span></label>`}
       <label className="aud-ok"><input type="checkbox" checked=${!!realChk.audOk} onChange=${e=>{ const v = e.target.checked; setRealChk(r=>({...r, audOk:v})); }}/><span>Revisé los filtros y los países: es a quien le quiero escribir.</span></label>
       <div className="real-sum">
@@ -3629,11 +3716,12 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
         <textarea id="req-note" className="in" rows="2" value=${typed} onChange=${e=>setTyped(e.target.value)} placeholder="Ej: es para los tratos fríos de la feria de octubre"></textarea>`
       : html`<p style=${{color:"var(--fg-2)",fontSize:14,margin:"10px 0 8px"}}>Los correos <b>se enviarán de verdad</b> a clientes. Puedes pausarlo cuando quieras. Para confirmar, escribe <b>ACTIVAR</b>:</p>
       <input className="in" value=${typed} onChange=${e=>setTyped(e.target.value)} placeholder="ACTIVAR" aria-label="Escribe ACTIVAR para confirmar" autoFocus/>`}`}
+      ${realChk && !realChk.loading && !realChk.blocked && aiDec && (aiDec.wait || aiDec.left>0) && html`<p className="muted" style=${{fontSize:12.5,margin:"12px 0 0",textAlign:"right"}}>${aiDec.wait ? "Esperando la revisión de la IA…" : `Falta decidir ${aiDec.left} ${plural(aiDec.left,"sugerencia","sugerencias")} de la IA (Aplicar, Ignorar o No aplica).`}</p>`}
       <div className="row" style=${{justifyContent:"flex-end",marginTop:20}}>
         <button className="btn ghost" onClick=${()=>setAct(null)}>Cancelar</button>
         ${realChk && realChk.requestMode
-          ? html`<button className="btn primary" disabled=${realChk.loading || !realChk.audOk || ckBad<0 || (ckBad>0 && !ckOk) || !!terrProb || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${()=>sendRequest(cad.real && cad.real.status==="active" ? "update" : "activate", typed)}><${I} n="send"/>Enviar solicitud</button>`
-          : html`<button className="btn primary" disabled=${!realChk || realChk.loading || realChk.blocked || !realChk.audOk || ckBad<0 || (ckBad>0 && !ckOk) || !!terrProb || typed.trim().toUpperCase()!=="ACTIVAR" || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${goReal}><${I} n="send"/>Enviar de verdad</button>`}
+          ? html`<button className="btn primary" disabled=${realChk.loading || !realChk.audOk || ckBad<0 || (ckBad>0 && !ckOk) || !aiDecOk || !!terrProb || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${()=>sendRequest(cad.real && cad.real.status==="active" ? "update" : "activate", typed)}><${I} n="send"/>Enviar solicitud</button>`
+          : html`<button className="btn primary" disabled=${!realChk || realChk.loading || realChk.blocked || !realChk.audOk || ckBad<0 || (ckBad>0 && !ckOk) || !aiDecOk || !!terrProb || typed.trim().toUpperCase()!=="ACTIVAR" || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${goReal}><${I} n="send"/>Enviar de verdad</button>`}
       </div>`
     : act==="ask" ? html`
       <div className="sim-ic"><${I} n="zap"/></div>
@@ -6828,6 +6916,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(html`<${App}/>`);
     me: async () => ({ id: ME.id, email: ME.email, name: ME.name || "" }),
     id: async () => ME.id,
     isOwner: async () => !!ME.owner,
+    approverOf: async () => (ME.approverOf || []),
     canEdit: async () => !!ME.owner,
     can: async () => true,
     profiles: async (ids) => {
@@ -6865,7 +6954,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(html`<${App}/>`);
     let name = prof && prof.name;
     if (!name){ $("#gv-login").hidden = true; name = await askName(); }
     await sb.from("app_users").upsert({ id: session.user.id, email, name, last_seen: now() });
-    ME = { id: session.user.id, email, name, owner: !!me.owner, viewer: !!me.viewer };
+    ME = { id: session.user.id, email, name, owner: !!me.owner, viewer: !!me.viewer, approverOf: Array.isArray(me.approverOf) ? me.approverOf : [] };
     window.__GV_WEB = { email, name, owner: ME.owner, viewer: ME.viewer, ai: !!me.ai, logout: async () => { await sb.auth.signOut(); location.reload(); } };
     window.claude = { use: async n => { const ns = { db: dbNs, mcp, sample, user, downloads }[n]; if (!ns) throw { code: "capability_disabled" }; return ns; } };
     sb.channel("app_docs").on("postgres_changes", { event: "*", schema: "public", table: "app_docs" }, p => {

@@ -1,7 +1,7 @@
 // API de la app web de Cadencias (Vercel) — corre con los accesos de David (Zoho, HubSpot, Supabase y Anthropic).
 // Solo personas con sesión de un dominio permitido, salvo la vista pública de un borrador compartido (share_view).
 // Consultas SQL limitadas a una lista fija + funciones permitidas.
-// Roles: owner_emails = ven todo y aprueban/activan; viewer_emails = ven todo, no aprueban.
+// Roles: owner_emails = ven todo y aprueban/activan; viewer_emails = ven todo, no aprueban; approvers = aprueban solo las de ciertas personas.
 // createClient lo entrega dep.ts del despliegue (globalThis.__gvCreateClient)
 const createClient = (globalThis as any).__gvCreateClient;
 
@@ -33,6 +33,27 @@ async function cfgList(key: string): Promise<string[]> {
   return String(data?.value ?? "").split(/[,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
 }
 const owners = () => cfgList("owner_emails");
+// aprobadores delegados: app_config.approvers = {"aprobador@…": ["solicitante@…", …]} — solo aprueban/pausan cadencias de esas personas
+const normE = (e: string) => String(e ?? "").trim().toLowerCase().replace(/@geo-victoria\.com$/, "@geovictoria.com");
+async function approverOf(email: string): Promise<string[]> {
+  const { data } = await db.from("app_config").select("value").eq("key", "approvers").maybeSingle();
+  let m: any = {}; try { m = JSON.parse(String(data?.value ?? "{}")); } catch { m = {}; }
+  for (const k of Object.keys(m ?? {})) if (normE(k) === normE(email)) return (Array.isArray(m[k]) ? m[k] : []).map((x: string) => normE(x)).filter(Boolean);
+  return [];
+}
+async function delegatedOk(t: string, email: string): Promise<boolean> {
+  const list = await approverOf(email); if (!list.length) return false;
+  let src = "";
+  const m1 = t.match(/^select public\.sync_cadence\('((?:[^']|'')*)'/);
+  const m2 = t.match(/^select public\.run_cadence_now\('([0-9a-f-]{36})'\) as r;?$/i);
+  if (m1) src = m1[1].replace(/''/g, "'");
+  else if (m2) { const { data } = await db.from("cadences").select("source_id").eq("id", m2[1]).maybeSingle(); src = String(data?.source_id ?? ""); }
+  if (!src) return false;
+  const [{ data: c }, { data: r }] = await Promise.all([
+    db.from("app_docs").select("data").eq("parent", "cadences").eq("id", src).maybeSingle(),
+    db.from("app_docs").select("data").eq("parent", "requests").eq("id", src).maybeSingle()]);
+  return [c?.data?.createdBy, r?.data?.by].map((x) => normE(String(x ?? ""))).some((w) => !!w && list.includes(w));
+}
 
 async function domains(): Promise<string[]> {
   const { data } = await db.from("app_config").select("value").eq("key", "allowed_login_domains").maybeSingle();
@@ -160,7 +181,7 @@ async function shareView(token: string) {
   return { cad, n, truncated, live };
 }
 
-async function sql(q: string, isOwner: boolean, email = "", isViewer = false) {
+async function sql(q: string, isOwner: boolean, email = "", isViewer = false, delegated = false) {
   let t = String(q ?? "").trim();
   const nx = t.match(FN_NEXT);
   if (nx) {
@@ -182,7 +203,7 @@ async function sql(q: string, isOwner: boolean, email = "", isViewer = false) {
     return { result: "<x>\n" + JSON.stringify(data ?? []) + "\n</x>" };
   }
   if (FN_KMARK.test(t) && !isOwner) throw new E("permission_denied", "Solo quien administra la herramienta puede cambiar la meta o qué cadencias cuentan.", 403);
-  if (!(FIXED.has(t) || FN_ANY.test(t) || FN_READ.test(t) || (FN_OWNER.test(t) && isOwner) || (FN_CTRL.test(t) && isOwner) || (FN_KMARK.test(t) && isOwner))) {
+  if (!(FIXED.has(t) || FN_ANY.test(t) || FN_READ.test(t) || (FN_OWNER.test(t) && (isOwner || delegated)) || (FN_CTRL.test(t) && isOwner) || (FN_KMARK.test(t) && isOwner))) {
     if (FN_CTRL.test(t)) throw new E("permission_denied", "El panel de control es solo para quienes administran la herramienta.", 403);
     if (FN_OWNER.test(t)) throw new E("permission_denied", "Solo quien administra la herramienta puede activar o pausar envíos.", 403);
     throw new E("permission_denied", "Consulta no permitida.", 403);
@@ -222,13 +243,15 @@ Deno.serve(async (req) => {
     switch (body.op) {
       case "me": {
         const isViewer = !isOwner && (await cfgList("viewer_emails")).includes(email);
-        return json({ id: u.user.id, email, owner: isOwner, viewer: isViewer, ai: !!ANTHROPIC_KEY });
+        return json({ id: u.user.id, email, owner: isOwner, viewer: isViewer, approverOf: isOwner ? [] : await approverOf(email), ai: !!ANTHROPIC_KEY });
       }
       case "mcp": {
         if (body.server === "Zoho CRM") return json({ payload: await zohoTool(String(body.tool), body.args) });
         if (body.server === "Supabase" && body.tool === "execute_sql") {
           const isViewer = !isOwner && /next_steps|kpi_prospect/.test(String(body.args?.query ?? "")) && (await cfgList("viewer_emails")).includes(email);
-          return json({ payload: await sql(body.args?.query, isOwner, email, isViewer) });
+          const qq = String(body.args?.query ?? "").trim();
+          const delegated = !isOwner && FN_OWNER.test(qq) && await delegatedOk(qq, email);
+          return json({ payload: await sql(body.args?.query, isOwner, email, isViewer, delegated) });
         }
         throw new E("server_not_connected", `Conexión no disponible: ${body.server}`, 400);
       }
