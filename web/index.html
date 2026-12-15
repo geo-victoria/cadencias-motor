@@ -896,6 +896,12 @@ a.btn{text-decoration:none}
 .ck-i.bad .ck-dot{background:var(--bad-fg)}.ck-i.warn .ck-dot{background:var(--yellow)}.ck-i.info .ck-dot{background:var(--blue)}
 .ck-ai{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--blue-50);color:var(--blue);vertical-align:1px}
 .ck-ok{border-color:var(--bad-bd)!important;background:var(--bad-bg)!important}
+.ck-help{font-size:12.5px;margin:8px 0 0}
+.ck-fix{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px dashed var(--border);font-size:12.5px}
+.ck-from{color:var(--bad-fg);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--bad-fg) 50%,transparent)}
+.ck-to{color:var(--ok-fg);font-weight:600}.ck-arrow{color:var(--fg-3)}
+.ck-fix .btn{margin-left:auto}
+.ck-i.done{opacity:.6}.ck-i.done .ck-dot{background:var(--ok-fg)}.ck-ok-t{color:var(--ok-fg)!important;font-weight:700}
 .apk{max-width:720px}
 .apk svg{width:16px;height:16px;flex:none}
 .apk .btn.icon svg{width:18px;height:18px}
@@ -2638,6 +2644,7 @@ function Approvals({reqs, cads, env, onOpen, onSave}){
         </div></div>`; })}
     ${(()=>{ const r = peek && pend.find(x=>x.id===peek); const c = r && cads.find(x=>x.id===r.cadId); if (!r || !c) return null;
       return html`<${ApprovalPeek} r=${r} c=${c} by=${names[r.by] || prettyMail(r.by||"") || "Alguien del equipo"} busy=${busy===r.id}
+        onApply=${async f=>{ const n = applyFix(c, f); if (!n) return false; await onSave(n); return true; }}
         onClose=${()=>setPeek(null)} onOpen=${()=>{ setPeek(null); onOpen(c,false,999); }}
         onDecide=${async ok=>{ await decide(r, ok); setPeek(null); }}/>`; })()}
   </section>`;
@@ -2769,44 +2776,84 @@ async function runCadenceAI(cad){
   if (!caps.sample) return null;
   const steps = (cad.steps||[]).map((s,i) => ({correo:i+1, cuando: s.req && s.req.sendAt ? "fecha fija "+s.req.sendAt+" (hora CDMX)" : "día "+s.day+(isBiz(cad)?" hábil":"")+" desde que entra", asunto: s.subject||"", texto: ckTxt(s.body).replace(/\s+/g," ").slice(0,2500)}));
   try {
-    const out = await caps.sample.json([{role:"user", content:`Eres el revisor de calidad de las cadencias de correo de GeoVictoria (software de control de asistencia, LATAM). Hoy es ${new Date().toISOString().slice(0,10)}. Revisa esta cadencia antes de que se envíe a clientes reales y señala SOLO problemas concretos que valga la pena corregir:
-- Datos o afirmaciones que podrían ser incorrectos o estar desactualizados (leyes, fechas de entrada en vigencia, cifras, «somos los únicos», certificaciones). No afirmes el dato correcto si no estás seguro: di qué hay que verificar.
-- Fechas, días de la semana o palabras como «mañana» / «hoy» que no calcen con cuándo sale cada correo.
-- Menciones a adjuntos, imágenes, enlaces o botones que no están, y texto de relleno o instrucciones olvidadas.
-- Mezcla de «tú» y «usted» entre correos, saludo sin nombre, asuntos con «Re:» que no son respuesta.
+    const out = await caps.sample.json([{role:"user", content:`Eres el revisor de calidad de las cadencias de correo de GeoVictoria (software de control de asistencia, LATAM). Quien lee tu revisión es un VENDEDOR, no un experto: escribe en español simple, frases cortas, sin términos técnicos ni palabras como «registro», «voseo», «variable» o «coherente». Hoy es ${new Date().toISOString().slice(0,10)}.
+Señala SOLO problemas concretos que valga la pena corregir antes de enviar a clientes reales:
+- Datos o afirmaciones que podrían ser falsos o estar desactualizados (leyes, fechas, cifras, casos de clientes, «somos los únicos»). Si no estás seguro, di qué hay que confirmar y con quién.
+- Fechas, días o palabras como «mañana» / «hoy» que no calcen con cuándo sale cada correo.
+- Adjuntos, imágenes, enlaces o botones mencionados que no están, o texto olvidado.
+- Mezcla de «tú», «usted» y «vos», faltas de ortografía, asuntos con «Re:» que no son respuesta.
 - Un nombre de cadencia poco profesional (queda guardado en Zoho).
-No señales gustos de estilo. Máximo 8 puntos. Responde SOLO JSON: {"items":[{"nivel":"rojo"|"amarillo","correo":número o null,"problema":"...","sugerencia":"..."}]}. Si no hay nada, {"items":[]}.
+No señales gustos de estilo. Máximo 6 puntos.
+Para cada punto:
+- "que_pasa": qué está mal, máximo 18 palabras, como se lo dirías a un vendedor.
+- "que_hacer": qué hacer, máximo 18 palabras.
+- "cambio": SOLO si se arregla cambiando un texto puntual, {"correo": número, "campo": "asunto" o "texto", "buscar": "...", "reemplazar": "..."}. "buscar" debe ser un trozo COPIADO EXACTO (letra por letra, mismas mayúsculas y signos) del asunto o texto que te paso, lo más corto posible pero único (una frase o parte de ella). Si el arreglo necesita varios cambios en distintos lugares, usa la frase más importante. Si no se puede arreglar con un cambio de texto (por ejemplo, hay que confirmar un dato), pon null.
+Responde SOLO JSON: {"items":[{"nivel":"rojo"|"amarillo","correo":número o null,"que_pasa":"...","que_hacer":"...","cambio":{...} o null}]}. Si no hay nada, {"items":[]}.
 Cadencia: ${JSON.stringify({nombre:cad.name, pais:cadCountries(cad), canal:cad.settings.channel, correos:steps})}`}], {modelTier:"default", cache:false});
-    return ((out && out.items) || []).slice(0,8).map(x => ({lvl: x.nivel==="rojo" ? "bad" : "warn", t: (x.correo ? `Correo ${x.correo}: ` : "") + String(x.problema||""), d: String(x.sugerencia||""), ai:true}));
+    return ((out && out.items) || []).slice(0,6).map(x => {
+      const c = x.cambio && typeof x.cambio === "object" && x.cambio.buscar && typeof x.cambio.reemplazar === "string" ? {step: Number(x.cambio.correo)-1, field: x.cambio.campo === "asunto" ? "subject" : "body", from: String(x.cambio.buscar), to: String(x.cambio.reemplazar)} : null;
+      const fix = c && applyFix(cad, c) ? c : null;
+      return {lvl: x.nivel==="rojo" ? "bad" : "warn", t: (x.correo ? `Correo ${x.correo}: ` : "") + String(x.que_pasa||x.problema||""), d: String(x.que_hacer||x.sugerencia||""), ai:true, fix};
+    });
   } catch(e){ return null; }
 }
-function CadenceCheck({cad, rows, onBad, title}){
+/* aplica un cambio de texto puntual (sugerido por la IA) a un correo; devuelve la cadencia nueva o null si el texto ya no está */
+const ckEsc = v => String(v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+function applyFix(cad, f){
+  if (!f || !cad || !cad.steps || !cad.steps[f.step]) return null;
+  const st = cad.steps[f.step]; const cur = String(st[f.field] || "");
+  let from = f.from, to = f.to;
+  if (!cur.includes(from)){
+    if (f.field === "body" && isHtml(cur) && cur.includes(ckEsc(from))) { from = ckEsc(from); to = ckEsc(to); }
+    else return null;
+  } else if (f.field === "body" && isHtml(cur)) to = ckEsc(to).replace(/&amp;(#?\w+;)/g, "&$1");
+  const n = JSON.parse(JSON.stringify(cad));
+  n.steps[f.step][f.field] = cur.replace(from, to);
+  return n;
+}
+function CadenceCheck({cad, rows, onBad, title, onApply}){
   const [st, setSt] = useState({loading:true, items:[], ai:null, aiLoading:!!caps.sample});
-  const [open, setOpen] = useState(false);
-  const key = cad.id+"|"+(cad.updatedAt||"")+"|"+((rows||[]).length);
+  const [open, setOpen] = useState(false); const [done, setDone] = useState({}); const [busy, setBusy] = useState(null); const [nonce, setNonce] = useState(0);
+  const key = cad.id+"|"+((rows||[]).length)+"|"+nonce;
   const run = ()=>{ let alive = true;
-    setSt({loading:true, items:[], ai:null, aiLoading:!!caps.sample});
+    setSt({loading:true, items:[], ai:null, aiLoading:!!caps.sample}); setDone({});
     runCadenceCheck(cad, rows).then(items => { if (alive) setSt(s => ({...s, loading:false, items})); }).catch(()=>{ if (alive) setSt(s => ({...s, loading:false, items:[{lvl:"info", t:"No pude completar la revisión automática."}]})); });
     if (caps.sample) runCadenceAI(cad).then(ai => { if (alive) setSt(s => ({...s, ai, aiLoading:false})); });
     return ()=>{ alive = false; }; };
   useEffect(run, [key]);
-  const all = [...st.items, ...(st.ai||[])];
-  const bad = all.filter(x=>x.lvl==="bad").length, warn = all.filter(x=>x.lvl==="warn").length;
+  const all = [...st.items, ...(st.ai||[])].map((x,i)=>({...x, k:i}));
+  const pending = all.filter(x => !done[x.k]);
+  const bad = pending.filter(x=>x.lvl==="bad").length, warn = pending.filter(x=>x.lvl==="warn").length;
   useEffect(()=>{ onBad && onBad(st.loading ? -1 : bad); }, [bad, st.loading]);
   const order = {bad:0, warn:1, info:2};
-  const show = [...all].sort((a,b)=>order[a.lvl]-order[b.lvl]);
+  const rank = x => done[x.k] ? 9 : x.lvl==="bad" ? 0 : x.fix ? 1 : x.lvl==="warn" ? (x.ai ? 2 : 3) : 4;
+  const show = [...all].sort((a,b)=>rank(a)-rank(b));
   const shown = open ? show : show.slice(0, 6);
+  const fixable = pending.filter(x => x.fix).length;
+  const doFix = async x => { if (!onApply || !x.fix) return; setBusy(x.k);
+    try { const ok = await onApply(x.fix); if (ok !== false){ setDone(d => ({...d, [x.k]:true})); pushToast("Cambio aplicado en el correo " + (x.fix.step+1)); } else pushToast("Ese texto ya cambió: corrígelo a mano.", "bad"); }
+    catch(e){ pushToast("No se pudo aplicar el cambio.", "bad"); }
+    setBusy(null); };
   return html`<div className="ck">
     <div className="ck-h"><b>${title || "Revisión automática"}</b>
       ${st.loading ? html`<span className="muted"><span className="spin"></span> Revisando lista, historial y Zoho…</span>`
-        : html`<span className=${"ck-sum "+(bad?"bad":warn?"warn":"ok")}>${bad ? `${bad} para corregir` : ""}${bad && warn ? " · " : ""}${warn ? `${warn} para revisar` : ""}${!bad && !warn ? "Sin problemas" : ""}</span>`}
-      ${st.aiLoading && !st.loading && html`<span className="muted ck-ai-l"><span className="spin"></span> La IA está leyendo los correos…</span>`}</div>
-    ${!st.loading && html`<ul className="ck-list">${shown.map((x,i)=>html`<li key=${i} className=${"ck-i "+x.lvl}><span className="ck-dot"></span><div><b>${x.t}</b>${x.ai && html`<span className="ck-ai">IA · verifícalo</span>`}${x.d && html`<small>${x.d}</small>`}</div></li>`)}</ul>
+        : html`<span className=${"ck-sum "+(bad?"bad":warn?"warn":"ok")}>${bad ? `${bad} para corregir` : ""}${bad && warn ? " · " : ""}${warn ? `${warn} para revisar` : ""}${!bad && !warn ? "Todo bien" : ""}</span>`}
+      ${st.aiLoading && !st.loading && html`<span className="muted ck-ai-l"><span className="spin"></span> La IA está leyendo los correos…</span>`}
+      <span className="ctrl-sp"></span>
+      ${!st.loading && !st.aiLoading && html`<button className="linkbtn" onClick=${()=>setNonce(n=>n+1)}>Revisar de nuevo</button>`}</div>
+    ${!st.loading && fixable > 0 && onApply && html`<p className="muted ck-help">Las sugerencias con <b>«Aplicar cambio»</b> se corrigen solas en el correo. Las demás hay que revisarlas a mano.</p>`}
+    ${!st.loading && html`<ul className="ck-list">${shown.map(x=>html`<li key=${x.k} className=${"ck-i "+x.lvl+(done[x.k]?" done":"")}><span className="ck-dot"></span><div className="grow">
+        <b>${x.t}</b>${x.ai && html`<span className="ck-ai">Sugerencia de la IA</span>`}
+        ${x.d && html`<small>${x.ai ? html`<b>Qué hacer:</b> ` : ""}${x.d}</small>`}
+        ${x.fix && !done[x.k] && html`<div className="ck-fix"><span className="ck-from">«${x.fix.from.length>90 ? x.fix.from.slice(0,90)+"…" : x.fix.from}»</span><span className="ck-arrow">→</span><span className="ck-to">«${x.fix.to.length>90 ? x.fix.to.slice(0,90)+"…" : x.fix.to}»</span>
+          ${onApply && html`<button className="btn sm blue" disabled=${busy===x.k} onClick=${()=>doFix(x)}>${busy===x.k ? html`<span className="spin"></span>` : html`<${I} n="check"/>`}Aplicar cambio</button>`}</div>`}
+        ${done[x.k] && html`<small className="ck-ok-t">✓ Cambio aplicado</small>`}
+      </div></li>`)}</ul>
       ${show.length > 6 && html`<button className="linkbtn" onClick=${()=>setOpen(v=>!v)}>${open ? "Ver menos" : `Ver ${show.length-6} más`}</button>`}`}
   </div>`;
 }
 /* Resumen de una solicitud para aprobar: cuándo sale, de dónde salen las personas, filtros, quién la pide */
-function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide}){
+function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide, onApply}){
   const [, force] = useState(0);
   useEffect(()=>{ let ok = true; loadProfiles().then(()=>{ if (ok) force(x=>x+1); }); return ()=>{ ok = false; }; },[]);
   useEffect(()=>{ const k = e=>{ if (e.key==="Escape") onClose(); }; window.addEventListener("keydown", k); return ()=>window.removeEventListener("keydown", k); },[]);
@@ -2845,7 +2892,7 @@ function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide}){
     <h4 className="apk-h">A quién le llega</h4>
     <p className="apk-lead">${trigSentence(c)}.</p>
     <${AudienceReview} cad=${c} rows=${null} n=${r.n || null} title="Criterios"/>
-    ${zrows===undefined ? html`<div className="ck"><div className="ck-h"><b>Revisión automática</b><span className="muted"><span className="spin"></span> Consultando Zoho…</span></div></div>` : html`<${CadenceCheck} cad=${c} rows=${zrows}/>`}
+    ${zrows===undefined ? html`<div className="ck"><div className="ck-h"><b>Revisión automática</b><span className="muted"><span className="spin"></span> Consultando Zoho…</span></div></div>` : html`<${CadenceCheck} cad=${c} rows=${zrows} onApply=${onApply}/>`}
     <h4 className="apk-h">Calendario de correos</h4>
     <ol className="apk-steps">${steps.map((s,i)=>{ const cond = reqText(s, i, c); return html`<li key=${s.id||i}><span className="apk-n">${i+1}</span><div className="grow"><b>${s.subject || html`<span className="bad-t">(sin asunto)</span>`}</b><small>${when(s)}${cond && cond!=="siempre" ? " · se envía "+cond : ""}</small></div></li>`; })}</ol>
     <p className="muted" style=${{fontSize:12.5,margin:"6px 0 0"}}>${stops.length ? "Sale antes de la cadencia si " + stops.join(", ") + "." : "Cada correo se envía una sola vez."}</p>
@@ -3564,7 +3611,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       ${terrProb && html`<div className="alert bad"><${I} n="alert"/><div><b>Fuera de territorio.</b> ${terrProb.msg} ${terrProb.kind!=="noprofile" && html`<button className="linkbtn inline" onClick=${()=>{ setCad(c=>{ const n = clone(c); fixTerritory(n, terrProb.mine); return normalizeCadence(n); }); setDirty(true); setAct(null); setW(0); }}>Corregir el filtro en el paso 1</button>`}</div></div>`}
       ${!(cad.real && cad.real.id) && nameProblem(cad) && html`<div className="alert bad"><${I} n="alert"/><div>${nameProblem(cad)} Cámbialo en «Nombre de la cadencia», arriba en esta misma página.</div></div>`}
       <${AudienceReview} cad=${cad} rows=${isList(cad) ? null : realChk.rows} n=${realChk.n}/>
-      <${CadenceCheck} cad=${cad} rows=${realChk.rows} onBad=${setCkBad}/>
+      <${CadenceCheck} cad=${cad} rows=${realChk.rows} onBad=${setCkBad} onApply=${f=>{ if (!applyFix(cad, f)) return false; setCad(c=>{ const m = applyFix(c, f); return m ? normalizeCadence(m) : c; }); setDirty(true); return true; }}/>
       ${ckBad>0 && html`<label className="aud-ok ck-ok"><input type="checkbox" checked=${ckOk} onChange=${e=>setCkOk(e.target.checked)}/><span>Vi lo que está <b>para corregir</b> en la revisión automática y aun así quiero seguir.</span></label>`}
       <label className="aud-ok"><input type="checkbox" checked=${!!realChk.audOk} onChange=${e=>{ const v = e.target.checked; setRealChk(r=>({...r, audOk:v})); }}/><span>Revisé los filtros y los países: es a quien le quiero escribir.</span></label>
       <div className="real-sum">
@@ -4618,6 +4665,8 @@ function WzReview({cad, upd, mod, env, live, liveKey, runLive, sims, onEdit, onE
         <button className="btn ghost sm" onClick=${()=>onEdit("email",k)}>Ver</button></div>`)}
       <div className="st-row last"><span className="st-ic g"><${I} n="flag"/></span><div className="grow"><b>Termina después del correo ${cad.steps.length}.</b> Cada correo se envía una sola vez. Si el día que le toca a un correo no se cumplen sus condiciones (o el anterior rebotó), ese correo no se envía y la persona sale de la cadencia.</div></div>
     </div>
+    <${CadenceCheck} cad=${cad} rows=${live && live.state==="done" && live.key===liveKey ? live.rows : null} title="Revisión automática antes de enviar"
+      onApply=${f=>{ if (!applyFix(cad, f)) return false; upd(c=>{ const m = applyFix(c, f); if (m) c.steps[f.step][f.field] = m.steps[f.step][f.field]; }); return true; }}/>
     <div className="card pad" style=${{margin:"18px 0"}}><${LiveMatch} cad=${cad} mod=${mod} live=${live} liveKey=${liveKey} runLive=${runLive} sims=${sims} env=${env}/></div>
     <div className="review-grid">
       <div className="card pad">
