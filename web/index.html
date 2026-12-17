@@ -903,6 +903,9 @@ a.btn{text-decoration:none}
 .ck-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ck-need{padding:8px 10px;border-radius:8px;background:var(--blue-50);color:var(--fg-1);border:1px solid color-mix(in srgb,var(--blue) 25%,transparent)}
 .ck-need.ok{background:var(--ok-bg,transparent);color:var(--ok-fg);border-color:transparent;padding:4px 0}
+.ro-lock input,.ro-lock textarea,.ro-lock select,.ro-lock [contenteditable],.ro-lock .ql-toolbar{pointer-events:none}
+.ro-lock .wz-q~* .btn:not(.ghost){opacity:.55;pointer-events:none}
+.ro-pill{display:inline-flex;gap:6px;align-items:center;font-size:12.5px}.ro-pill svg{width:14px;height:14px}
 .atl-box{margin-top:14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
 .atl-card{margin-bottom:14px}
 .atl{list-style:none;margin:10px 0 0;padding:0 0 0 4px}
@@ -2503,6 +2506,7 @@ function App(){
 
   const saveCad = useCallback(async (c)=>{
     const clean = normalizeCadence(c);
+    if (isReadOnlyFor(cads.find(x=>x.id===clean.id) || clean)) { pushToast("Tienes acceso de solo lectura: no puedes cambiar cadencias de otras personas.", "bad"); return false; }
     if (clean.demo && !(await isOwnerP())) { pushToast("Es la cadencia de ejemplo: duplícala para usarla como tuya."); return false; }
     if (!clean.createdBy) clean.createdBy = (await whoAmI()) || null;
     const data = {...clean}; delete data.id; delete data._intro;
@@ -2516,6 +2520,7 @@ function App(){
     catch(e){ pushToast(e && e.code==="invalid_argument" ? "No tienes permiso para guardar en este espacio." : "No se pudo guardar. Intenta de nuevo.","bad"); return false; }
   },[]);
   const delCad = useCallback(async (id)=>{
+    if (isReadOnlyFor(cads.find(x=>x.id===id))) { pushToast("Tienes acceso de solo lectura: no puedes borrar cadencias de otras personas.", "bad"); return; }
     if (!caps.db){ setCads(l=>l.filter(x=>x.id!==id)); return; }
     try { await caps.db.collection("cadences").doc(id).delete(); try { await caps.db.collection("simulations").doc(id).delete(); } catch(e){} pushToast("Cadencia eliminada"); }
     catch(e){ pushToast("No se pudo eliminar.","bad"); }
@@ -3438,6 +3443,7 @@ const isGenericName = n => { n = String(n||"").trim(); return n.length < 8 || /^
 function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActivate, onStop, simInfo, onSeeResults, req}){
   const engineOk = useEngine(env);
   const [cad, setCad] = useState(()=>normalizeCadence(clone(initial)));
+  const ro = isReadOnlyFor(initial);
   /* No se guarda con el nombre por defecto («Nueva cadencia»): antes de guardar se pide un nombre */
   const [nameAsk, setNameAsk] = useState(null); // {c, v, resolve}
   const terrProb = useTerritory(cad);
@@ -3465,7 +3471,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
   const intro = initial._intro || null;
   const mod = modOf(cad);
 
-  const upd = (fn) => { setCad(c=>{ const n = clone(c); fn(n); return n; }); setDirty(true); };
+  const upd = (fn) => { if (ro) return; setCad(c=>{ const n = clone(c); fn(n); return n; }); setDirty(true); };
   const steps = [{k:"base",t:"A quién va"},{k:"tpl",t:"Correos"}].concat(cad.steps.map((s,i)=>({k:"email",i,t:"Correo "+(i+1)}))).concat([{k:"review",t:"Revisar"}]);
   const wi = Math.min(w, steps.length-1);
   const cur = steps[wi];
@@ -3641,13 +3647,14 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     <${SimPill} cad=${cad}/>
     <button className="btn sm ghost hdr-b" title="Manda ahora todos los correos de la cadencia a tu correo para ver cómo llegan" aria-label="Enviar prueba" onClick=${()=>setTestOpen(true)}><${I} n="send"/><span className="bl">Enviar prueba</span></button>
     <button className="btn sm ghost hdr-b" title="Copia un enlace con una vista bonita del borrador para que otra persona lo revise" aria-label="Compartir vista previa" onClick=${shareDraft}><${I} n="eye"/><span className="bl">Compartir vista previa</span></button>
-    <button className="btn sm" disabled=${saving||!dirty} onClick=${()=>save(false)}>${dirty?"Guardar borrador":"Guardado"}</button>
+    ${ro ? html`<span className="pill ro-pill"><${I} n="eye"/>Solo lectura</span>` : html`<button className="btn sm" disabled=${saving||!dirty} onClick=${()=>save(false)}>${dirty?"Guardar borrador":"Guardado"}</button>`}
   </div>
+  ${ro && html`<div className="wrap crt-wrap"><div className="alert info" style=${{margin:0}}><${I} n="eye"/><div><b>Solo lectura.</b> Esta cadencia es de ${prettyMail(cad.createdBy||"") || "otra persona"}. Puedes ver todo, pero no editarla, activarla ni aprobarla.</div></div></div>`}
   ${cad.real && cad.real.id && html`<div className="wrap crt-wrap"><${CadResultsTop} cad=${cad} onSeeResults=${onSeeResults}/><${CadHistory} cad=${cad}/></div>`}
   ${!cad.demo && html`<div className="wrap crt-wrap"><${CadTimeline} cad=${cad} compact=${true} title="Historial de aprobación"/></div>`}
   <${Ribbon} cad=${cad} mod=${mod} steps=${steps} wi=${wi} visited=${visited} go=${go} live=${live} liveKey=${liveKey} sims=${sims}
     onAdd=${()=>{ upd(c=>{ const last=c.steps[c.steps.length-1]; c.steps.push({id:uid(),day:(last?last.day:0)+3,subject:"",body:defaultBody(mod),note:"",req:{noReply:true,open:"any",stay:true,conditions:[]},templateName:""}); }); setVisited(v=>Math.max(v, 2+cad.steps.length)); go(2+cad.steps.length); }}/>
-  <div className=${"wrap wz slide-"+dir} key=${wi}>
+  <div className=${"wrap wz slide-"+dir+(ro?" ro-lock":"")} key=${wi}>
     ${cur.k==="base" && html`<${WzBase} cad=${cad} upd=${upd} env=${env} mod=${mod} intro=${intro}
         live=${live} liveKey=${liveKey} runLive=${runLive} sims=${sims} refresh=${()=>setWantLive(true)} onPick=${(k)=>{
         if (k!==cad.module){
@@ -3672,7 +3679,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       <button className="btn ghost" disabled=${wi===0} onClick=${()=>go(wi-1)}><${I} n="back"/>Atrás</button>
       ${emailIncomplete && html`<span className="muted" style=${{fontSize:12.5}}>Falta el asunto o el mensaje.</span>`}
       ${isLast && req && html`<div className="alert warn" style=${{margin:0,flex:"1 1 100%"}}><${I} n="clock"/><div><b>${req.type==="pause" ? "Pausa solicitada" : req.type==="add" ? "Solicitud para agregar contactos enviada" : "Solicitud de activación enviada"}</b> el ${fmtDT(req.at)} · esperando aprobación. <button className="linkbtn inline" onClick=${cancelRequest}>Cancelar solicitud</button></div></div>`}
-      ${isLast ? html`<span className="row" style=${{gap:10,flexWrap:"wrap",justifyContent:"flex-end"}}>
+      ${isLast && ro ? html`<span className="muted" style=${{fontSize:12.5}}>Solo lectura</span>` : isLast ? html`<span className="row" style=${{gap:10,flexWrap:"wrap",justifyContent:"flex-end"}}>
           ${cad.real && cad.real.status==="active" ? html`
             <button className="btn ghost danger" onClick=${pauseReal}>${engineOk===false ? "Solicitar pausa" : "Pausar envío real"}</button>
             <button className="btn" onClick=${()=>setAddOpen(true)}><${I} n="users"/>Agregar contactos</button>
@@ -6536,6 +6543,8 @@ function AgendaCard({data}){
 
 /* ---------------- Quién ve qué: cada persona ve sus cadencias (el administrador ve todas) + ejemplo ---------------- */
 const sameMail = (a, b) => !!a && !!b && normMail(a) === normMail(b);
+/* Solo lectura (readonly_emails): ve todas las cadencias, pero las de otras personas no las puede editar, borrar, activar ni aprobar */
+const isReadOnlyFor = c => { const w = window.__GV_WEB || {}; return !!w.readonly && !!c && !c.demo && !sameMail(c.createdBy, w.email); };
 function useMe(){
   const [me, setMe] = useState({email:null, owner:false, ready:false});
   useEffect(()=>{ let alive = true, n = 0;
@@ -6955,7 +6964,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(html`<${App}/>`);
     if (!name){ $("#gv-login").hidden = true; name = await askName(); }
     await sb.from("app_users").upsert({ id: session.user.id, email, name, last_seen: now() });
     ME = { id: session.user.id, email, name, owner: !!me.owner, viewer: !!me.viewer, approverOf: Array.isArray(me.approverOf) ? me.approverOf : [] };
-    window.__GV_WEB = { email, name, owner: ME.owner, viewer: ME.viewer, ai: !!me.ai, logout: async () => { await sb.auth.signOut(); location.reload(); } };
+    window.__GV_WEB = { email, name, owner: ME.owner, viewer: ME.viewer || !!me.readonly, readonly: !!me.readonly, ai: !!me.ai, logout: async () => { await sb.auth.signOut(); location.reload(); } };
     window.claude = { use: async n => { const ns = { db: dbNs, mcp, sample, user, downloads }[n]; if (!ns) throw { code: "capability_disabled" }; return ns; } };
     sb.channel("app_docs").on("postgres_changes", { event: "*", schema: "public", table: "app_docs" }, p => {
       const parent = (p.new && p.new.parent) || (p.old && p.old.parent); if (parent) refresh(parent); else Object.keys(subs).forEach(refresh);
