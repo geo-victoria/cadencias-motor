@@ -2675,6 +2675,7 @@ function Approvals({reqs, cads, env, onOpen, onSave}){
     ${(()=>{ const r = peek && pend.find(x=>x.id===peek); const c = r && cads.find(x=>x.id===r.cadId); if (!r || !c) return null;
       return html`<${ApprovalPeek} r=${r} c=${c} by=${names[r.by] || prettyMail(r.by||"") || "Alguien del equipo"} busy=${busy===r.id}
         onApply=${async f=>{ const n = applyFix(c, f); if (!n) return false; await onSave(n); return true; }}
+        onExclude=${async em=>{ await onSave(withExclude(c, em)); return true; }}
         onClose=${()=>setPeek(null)} onOpen=${()=>{ setPeek(null); onOpen(c,false,999); }}
         onDecide=${async (ok, aiDec)=>{ await decide(r, ok, aiDec); setPeek(null); }}/>`; })()}
   </section>`;
@@ -2741,8 +2742,12 @@ async function ckZohoLookup(cad, emails){
   return {own, deals, checked: ok.length};
 }
 const ckList = (arr, n=8) => arr.length ? arr.slice(0,n).join(", ") + (arr.length>n ? ` y ${arr.length-n} más` : "") : "";
+/* saca correos de esta cadencia (quedan en «Correos excluidos» de la cadencia; el motor no los inscribe) */
+const withExclude = (cad, emails) => { const n = JSON.parse(JSON.stringify(cad)); n.settings = n.settings || {};
+  n.settings.excludeEmails = [...new Set([...(n.settings.excludeEmails||[]), ...emails.map(e=>String(e).toLowerCase().trim()).filter(Boolean)])].sort(); return n; };
 async function runCadenceCheck(cad, rows){
-  const items = []; const people = (rows && rows.length ? rows : (isList(cad) ? listRows(cad) : [])).filter(x => x && x.email);
+  const exSet = new Set(((cad.settings && cad.settings.excludeEmails) || []).map(e => String(e).toLowerCase()));
+  const items = []; const people = (rows && rows.length ? rows : (isList(cad) ? listRows(cad) : [])).filter(x => x && x.email && !exSet.has(String(x.email).toLowerCase()));
   const emails = [...new Set(people.map(x => String(x.email).toLowerCase()))];
   const creator = String(cad.createdBy || (window.__GV_WEB && window.__GV_WEB.email) || "").toLowerCase();
   // 1) la lista
@@ -2752,14 +2757,14 @@ async function runCadenceCheck(cad, rows){
     if (bad.length) items.push({lvl:"warn", t:`${bad.length} ${plural(bad.length,"fila tiene","filas tienen")} un correo que no sirve (se salta)`, d: ckList(bad.map(e=>e.replace(/\s+/g," ")),5)});
   }
   const typo = emails.filter(e => CK_TYPO.some(re => re.test(e)));
-  if (typo.length) items.push({lvl:"warn", t:`${typo.length} ${plural(typo.length,"correo parece","correos parecen")} mal escrito${typo.length>1?"s":""}`, d: ckList(typo)});
+  if (typo.length) items.push({lvl:"warn", t:`${typo.length} ${plural(typo.length,"correo parece","correos parecen")} mal escrito${typo.length>1?"s":""}`, d: ckList(typo), drop: typo});
   const internal = emails.filter(e => /@(geovictoria|geo-victoria)\./.test(e));
-  if (internal.length) items.push({lvl:"warn", t:`${internal.length} ${plural(internal.length,"correo es","correos son")} de GeoVictoria`, d: ckList(internal)});
+  if (internal.length) items.push({lvl:"warn", t:`${internal.length} ${plural(internal.length,"correo es","correos son")} de GeoVictoria`, d: ckList(internal), drop: internal});
   const countries = cadCountries(cad).length ? cadCountries(cad) : (terrOfMail(creator) || []);
   if (countries.length){
     const out = emails.filter(e => { const t = e.split(".").pop(); if (/@(gmail|hotmail|outlook|live|yahoo|icloud|msn|aol|prodigy)\./.test(e)) return false; return CK_TLD[t] && !countries.some(c => terrNorm(c)===terrNorm(CK_TLD[t])); });
     if (out.length){ const by = {}; out.forEach(e => { const c = CK_TLD[e.split(".").pop()]; by[c] = (by[c]||0)+1; });
-      items.push({lvl:"warn", t:`${out.length} ${plural(out.length,"correo es","correos son")} de otro país (por el dominio)`, d: Object.entries(by).map(([c,k])=>`${c}: ${k}`).join(" · ")+" — "+ckList(out,5)+`. La cadencia es para ${andJoin(countries)}.`}); }
+      items.push({lvl:"warn", t:`${out.length} ${plural(out.length,"correo es","correos son")} de otro país (por el dominio)`, d: Object.entries(by).map(([c,k])=>`${c}: ${k}`).join(" · ")+" — "+ckList(out,5)+`. La cadencia es para ${andJoin(countries)}.`, drop: out}); }
   }
   // 2) historial en la herramienta
   let hist = null;
@@ -2767,8 +2772,8 @@ async function runCadenceCheck(cad, rows){
     try { hist = await sbJson(`select public.cadence_check(${sqlStr(JSON.stringify({src:cad.id, emails:emails.slice(0,3000)}))}) as r;`); } catch(e){ hist = null; }
   }
   if (hist){
-    if ((hist.unsub||[]).length) items.push({lvl:"bad", t:`${hist.unsub.length} ${plural(hist.unsub.length,"persona se dio","personas se dieron")} de baja antes`, d: ckList(hist.unsub)+". Sácalas de la lista."});
-    if ((hist.bounced||[]).length) items.push({lvl:"warn", t:`${hist.bounced.length} ${plural(hist.bounced.length,"correo rebotó","correos rebotaron")} antes`, d: ckList(hist.bounced)+". Conviene sacarlos: suben la tasa de rebote."});
+    if ((hist.unsub||[]).length) items.push({lvl:"bad", t:`${hist.unsub.length} ${plural(hist.unsub.length,"persona se dio","personas se dieron")} de baja antes`, d: ckList(hist.unsub)+". No deben recibir más correos.", drop: hist.unsub});
+    if ((hist.bounced||[]).length) items.push({lvl:"warn", t:`${hist.bounced.length} ${plural(hist.bounced.length,"correo rebotó","correos rebotaron")} antes`, d: ckList(hist.bounced)+". Conviene sacarlos: suben la tasa de rebote.", drop: hist.bounced});
     (hist.overlap||[]).forEach(o => items.push({lvl:"warn", t:`${o.n} ${plural(o.n,"persona está","personas están")} en «${o.name}»${o.cst==="paused"?" (pausada)":""}`, d:`Una persona solo puede estar en una cadencia activa: ${plural(o.n,"esta persona podría quedar","estas personas podrían quedar")} fuera. Ej.: ${ckList(o.sample||[],3)}.`}));
     if (hist.recent > 0) items.push({lvl:"info", t:`${hist.recent} ${plural(hist.recent,"persona recibió","personas recibieron")} otro correo nuestro en los últimos 14 días`});
   }
@@ -2787,15 +2792,15 @@ async function runCadenceCheck(cad, rows){
     }
   }
   if (zl){
-    const clients = [], open = [];
+    const clients = [], open = [], openE = [];
     Object.entries(zl.deals).forEach(([e, ds]) => {
       if (ds.some(d => /factur|ganad|won|cliente/i.test(d.stage))) clients.push(e);
       const mine = st.channel!=="hubspot" && st.sender==="user" ? String(st.senderEmail||"").toLowerCase() : creator;
       const o = ds.find(d => !/perdid|lost|factur|ganad|won|cliente/i.test(d.stage) && d.ownerEmail && !sameMail(d.ownerEmail, mine));
-      if (o) open.push(`${e} (${o.owner}: ${o.stage})`);
+      if (o){ open.push(`${e} (${o.owner}: ${o.stage})`); openE.push(e); }
     });
-    if (clients.length) items.push({lvl:"bad", t:`${clients.length} ${plural(clients.length,"persona es cliente","personas son clientes")} hoy (trato facturando o ganado)`, d: ckList(clients)+". Revisa si el mensaje tiene sentido para un cliente."});
-    if (open.length) items.push({lvl:"warn", t:`${open.length} ${plural(open.length,"persona tiene","personas tienen")} un trato abierto con otro ejecutivo`, d: ckList(open,6)});
+    if (clients.length) items.push({lvl:"bad", t:`${clients.length} ${plural(clients.length,"persona es cliente","personas son clientes")} hoy (trato facturando o ganado)`, d: ckList(clients)+". Revisa si el mensaje tiene sentido para un cliente.", drop: clients});
+    if (open.length) items.push({lvl:"warn", t:`${open.length} ${plural(open.length,"persona tiene","personas tienen")} un trato abierto con otro ejecutivo`, d: ckList(open,6), drop: openE});
     if (zl.checked < emails.length) items.push({lvl:"info", t:`En Zoho revisé los primeros ${zl.checked} de ${emails.length} correos`});
   }
   // 4) textos y fechas
@@ -2928,7 +2933,7 @@ function CadTimeline({cad, compact, title}){
   </section>`;
 }
 const CK_DEC = {aplicado:"Aplicó el cambio", ignorado:"Ignoró la sugerencia", no_aplica:"Marcó «no aplica»"};
-function CadenceCheck({cad, rows, onBad, title, onApply, onDecisions}){
+function CadenceCheck({cad, rows, onBad, title, onApply, onDecisions, onExclude}){
   const [st, setSt] = useState({loading:true, items:[], ai:null, aiLoading:!!caps.sample});
   const [open, setOpen] = useState(false); const [dec, setDec] = useState({}); const [busy, setBusy] = useState(null); const [nonce, setNonce] = useState(0);
   const key = cad.id+"|"+((rows||[]).length)+"|"+nonce;
@@ -2958,6 +2963,10 @@ function CadenceCheck({cad, rows, onBad, title, onApply, onDecisions}){
     try { const ok = await onApply(x.fix); if (ok !== false){ setDec(d => ({...d, [x.k]:"aplicado"})); if (x.ai) aiDecSet(cad.id, x.t, "aplicado"); pushToast("Cambio aplicado en el correo " + (x.fix.step+1)); } else pushToast("Ese texto ya cambió: corrígelo a mano.", "bad"); }
     catch(e){ pushToast("No se pudo aplicar el cambio.", "bad"); }
     setBusy(null); };
+  const doDrop = async x => { if (!onExclude || !(x.drop||[]).length) return; setBusy(x.k);
+    try { const ok = await onExclude(x.drop); if (ok !== false){ setDec(d => ({...d, [x.k]:"excluido"})); pushToast(`${x.drop.length} ${plural(x.drop.length,"correo sacado","correos sacados")} de esta cadencia`); } }
+    catch(e){ pushToast("No se pudieron sacar.", "bad"); }
+    setBusy(null); };
   const mark = (x, v) => { if (x.ai) aiDecSet(cad.id, x.t, v); setDec(d => { const n = {...d}; if (v) n[x.k] = v; else delete n[x.k]; return n; }); };
   return html`<div className="ck">
     <div className="ck-h"><b>${title || "Revisión automática"}</b>
@@ -2972,16 +2981,17 @@ function CadenceCheck({cad, rows, onBad, title, onApply, onDecisions}){
         <b>${x.t}</b>${x.ai && html`<span className="ck-ai">Sugerencia de la IA</span>`}
         ${x.d && html`<small>${x.ai ? html`<b>Qué hacer:</b> ` : ""}${x.d}</small>`}
         ${x.fix && !dec[x.k] && html`<div className="ck-fix"><span className="ck-from">«${x.fix.from.length>90 ? x.fix.from.slice(0,90)+"…" : x.fix.from}»</span><span className="ck-arrow">→</span><span className="ck-to">«${x.fix.to.length>90 ? x.fix.to.slice(0,90)+"…" : x.fix.to}»</span></div>`}
+        ${!dec[x.k] && onExclude && (x.drop||[]).length > 0 && html`<div className="ck-acts"><button className="btn sm" disabled=${busy===x.k} onClick=${()=>doDrop(x)}>${busy===x.k ? html`<span className="spin"></span>` : html`<${I} n="trash"/>`}Sacar ${x.drop.length===1 ? "este correo" : `estos ${x.drop.length} correos`} de la cadencia</button></div>`}
         ${!dec[x.k] && ((x.fix && onApply) || (x.ai && onDecisions)) && html`<div className="ck-acts">
           ${x.fix && onApply && html`<button className="btn sm blue" disabled=${busy===x.k} onClick=${()=>doFix(x)}>${busy===x.k ? html`<span className="spin"></span>` : html`<${I} n="check"/>`}Aplicar cambio</button>`}
           ${x.ai && onDecisions && html`<button className="btn sm" onClick=${()=>mark(x,"ignorado")}>Ignorar</button><button className="btn sm" onClick=${()=>mark(x,"no_aplica")}>No aplica</button>`}</div>`}
-        ${dec[x.k] && html`<small className="ck-ok-t">${dec[x.k]==="aplicado" ? "✓ Cambio aplicado" : dec[x.k]==="ignorado" ? "Ignorada: se envía así" : "Marcada como «no aplica»"}${dec[x.k]!=="aplicado" && html` · <button className="linkbtn inline" onClick=${()=>mark(x,null)}>Deshacer</button>`}</small>`}
+        ${dec[x.k] && html`<small className="ck-ok-t">${dec[x.k]==="excluido" ? `✓ Sacados de la cadencia (${(x.drop||[]).length})` : dec[x.k]==="aplicado" ? "✓ Cambio aplicado" : dec[x.k]==="ignorado" ? "Ignorada: se envía así" : "Marcada como «no aplica»"}${dec[x.k]!=="aplicado" && dec[x.k]!=="excluido" && html` · <button className="linkbtn inline" onClick=${()=>mark(x,null)}>Deshacer</button>`}</small>`}
       </div></li>`)}</ul>
       ${show.length > nShow && html`<button className="linkbtn" onClick=${()=>setOpen(v=>!v)}>${open ? "Ver menos" : `Ver ${show.length-nShow} más`}</button>`}`}
   </div>`;
 }
 /* Resumen de una solicitud para aprobar: cuándo sale, de dónde salen las personas, filtros, quién la pide */
-function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide, onApply}){
+function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide, onApply, onExclude}){
   const [, force] = useState(0);
   useEffect(()=>{ let ok = true; loadProfiles().then(()=>{ if (ok) force(x=>x+1); }); return ()=>{ ok = false; }; },[]);
   useEffect(()=>{ const k = e=>{ if (e.key==="Escape") onClose(); }; window.addEventListener("keydown", k); return ()=>window.removeEventListener("keydown", k); },[]);
@@ -3023,7 +3033,7 @@ function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide, onApply}){
     <h4 className="apk-h">A quién le llega</h4>
     <p className="apk-lead">${trigSentence(c)}.</p>
     <${AudienceReview} cad=${c} rows=${null} n=${r.n || null} title="Criterios"/>
-    ${zrows===undefined ? html`<div className="ck"><div className="ck-h"><b>Revisión automática</b><span className="muted"><span className="spin"></span> Consultando Zoho…</span></div></div>` : html`<${CadenceCheck} cad=${c} rows=${zrows} onApply=${onApply} onDecisions=${needAi ? setAiDec : null}/>`}
+    ${zrows===undefined ? html`<div className="ck"><div className="ck-h"><b>Revisión automática</b><span className="muted"><span className="spin"></span> Consultando Zoho…</span></div></div>` : html`<${CadenceCheck} cad=${c} rows=${zrows} onApply=${onApply} onExclude=${onExclude} onDecisions=${needAi ? setAiDec : null}/>`}
     <h4 className="apk-h">Calendario de correos</h4>
     <ol className="apk-steps">${steps.map((s,i)=>{ const cond = reqText(s, i, c); return html`<li key=${s.id||i}><span className="apk-n">${i+1}</span><div className="grow"><b>${s.subject || html`<span className="bad-t">(sin asunto)</span>`}</b><small>${when(s)}${cond && cond!=="siempre" ? " · se envía "+cond : ""}</small></div></li>`; })}</ol>
     <p className="muted" style=${{fontSize:12.5,margin:"6px 0 0"}}>${stops.length ? "Sale antes de la cadencia si " + stops.join(", ") + "." : "Cada correo se envía una sola vez."}</p>
@@ -3751,7 +3761,8 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       ${terrProb && html`<div className="alert bad"><${I} n="alert"/><div><b>Fuera de territorio.</b> ${terrProb.msg} ${terrProb.kind!=="noprofile" && html`<button className="linkbtn inline" onClick=${()=>{ setCad(c=>{ const n = clone(c); fixTerritory(n, terrProb.mine); return normalizeCadence(n); }); setDirty(true); setAct(null); setW(0); }}>Corregir el filtro en el paso 1</button>`}</div></div>`}
       ${!(cad.real && cad.real.id) && nameProblem(cad) && html`<div className="alert bad"><${I} n="alert"/><div>${nameProblem(cad)} Cámbialo en «Nombre de la cadencia», arriba en esta misma página.</div></div>`}
       <${AudienceReview} cad=${cad} rows=${isList(cad) ? null : realChk.rows} n=${realChk.n}/>
-      <${CadenceCheck} cad=${cad} rows=${realChk.rows} onBad=${setCkBad} onDecisions=${setAiDec} onApply=${f=>{ if (!applyFix(cad, f)) return false; setCad(c=>{ const m = applyFix(c, f); return m ? normalizeCadence(m) : c; }); setDirty(true); return true; }}/>
+      <${CadenceCheck} cad=${cad} rows=${realChk.rows} onBad=${setCkBad} onDecisions=${setAiDec}
+        onExclude=${em=>{ setCad(c=>normalizeCadence(withExclude(c, em))); setDirty(true); setRealChk(r=>r && r.n ? {...r, n:Math.max(0, r.n - em.length)} : r); return true; }} onApply=${f=>{ if (!applyFix(cad, f)) return false; setCad(c=>{ const m = applyFix(c, f); return m ? normalizeCadence(m) : c; }); setDirty(true); return true; }}/>
       ${ckBad>0 && html`<label className="aud-ok ck-ok"><input type="checkbox" checked=${ckOk} onChange=${e=>setCkOk(e.target.checked)}/><span>Vi lo que está <b>para corregir</b> en la revisión automática y aun así quiero seguir.</span></label>`}
       <label className="aud-ok"><input type="checkbox" checked=${!!realChk.audOk} onChange=${e=>{ const v = e.target.checked; setRealChk(r=>({...r, audOk:v})); }}/><span>Revisé los filtros y los países: es a quien le quiero escribir.</span></label>
       <div className="real-sum">
@@ -4806,6 +4817,7 @@ function WzReview({cad, upd, mod, env, live, liveKey, runLive, sims, onEdit, onE
       <div className="st-row last"><span className="st-ic g"><${I} n="flag"/></span><div className="grow"><b>Termina después del correo ${cad.steps.length}.</b> Cada correo se envía una sola vez. Si el día que le toca a un correo no se cumplen sus condiciones (o el anterior rebotó), ese correo no se envía y la persona sale de la cadencia.</div></div>
     </div>
     <${CadenceCheck} cad=${cad} rows=${live && live.state==="done" && live.key===liveKey ? live.rows : null} title="Revisión automática antes de enviar"
+      onExclude=${em=>{ upd(c=>{ const m = withExclude(c, em); c.settings.excludeEmails = m.settings.excludeEmails; }); return true; }}
       onApply=${f=>{ if (!applyFix(cad, f)) return false; upd(c=>{ const m = applyFix(c, f); if (m) c.steps[f.step][f.field] = m.steps[f.step][f.field]; }); return true; }}/>
     <div className="card pad" style=${{margin:"18px 0"}}><${LiveMatch} cad=${cad} mod=${mod} live=${live} liveKey=${liveKey} runLive=${runLive} sims=${sims} env=${env}/></div>
     <div className="review-grid">
