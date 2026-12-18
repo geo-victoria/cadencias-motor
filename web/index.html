@@ -3080,6 +3080,25 @@ function ZohoHealth({env, compact}){
     <button className="btn sm ghost" onClick=${load}><${I} n="refresh"/>Revisar</button>
   </div>`;
 }
+/* Respaldo local de lo que se edita y aún no se guarda: si se cierra la pestaña, se puede recuperar */
+const DRAFT_PFX = "gv_draft_";
+function draftGet(id){ try { const v = localStorage.getItem(DRAFT_PFX+id); return v ? JSON.parse(v) : null; } catch(e){ return null; } }
+function draftPut(cad){ try { localStorage.setItem(DRAFT_PFX+cad.id, JSON.stringify({at:Date.now(), cad})); } catch(e){} }
+function draftDel(id){ try { localStorage.removeItem(DRAFT_PFX+id); } catch(e){} }
+function draftList(){ const out = []; try { for (let k = 0; k < localStorage.length; k++){ const key = localStorage.key(k); if (key && key.startsWith(DRAFT_PFX)){ try { const d = JSON.parse(localStorage.getItem(key)); if (d && d.cad && d.cad.id) out.push(d); } catch(e){} } } } catch(e){}
+  return out.filter(d => Date.now() - d.at < 30*86400000).sort((a,b)=>b.at-a.at); }
+function LocalDrafts({cads, onOpen}){
+  const [, force] = useState(0);
+  const ids = new Set((cads||[]).map(c=>c.id));
+  const list = draftList().filter(d => !ids.has(d.cad.id));
+  if (!list.length) return null;
+  return html`<div className="alert warn" style=${{marginBottom:14}}><${I} n="alert"/><div className="grow">
+    <b>${list.length===1 ? "Tienes una cadencia sin guardar" : `Tienes ${list.length} cadencias sin guardar`}</b> en este navegador:
+    ${list.map(d=>html`<div key=${d.cad.id} className="row" style=${{gap:8,marginTop:6,flexWrap:"wrap"}}><span className="grow">«${d.cad.name || "Sin nombre"}» · ${(d.cad.steps||[]).length} ${plural((d.cad.steps||[]).length,"correo","correos")} · ${fmtDT(new Date(d.at).toISOString())}</span>
+      <button className="btn sm primary" onClick=${()=>onOpen(normalizeCadence(d.cad), true, 0)}>Recuperar</button>
+      <button className="btn sm ghost" onClick=${()=>{ draftDel(d.cad.id); force(n=>n+1); }}>Descartar</button></div>`)}
+  </div></div>`;
+}
 function ListView({cads, loaded, env, dbErr, onOpen, onDelete, onSave, onGo, reqs}){
   const liveMap = useLiveCads(!!(env && env.ready) && cads.some(c => c.real && c.real.id));
   const zUsers = useUsers(env);
@@ -3119,6 +3138,7 @@ function ListView({cads, loaded, env, dbErr, onOpen, onDelete, onSave, onGo, req
   <div className="wrap">
     <${ZohoHealth} env=${env}/>
     <${Approvals} reqs=${reqs} cads=${cads} env=${env} onOpen=${onOpen} onSave=${onSave}/>
+    ${loaded && html`<${LocalDrafts} cads=${cads} onOpen=${onOpen}/>`}
     <section className="hero">
       <h2>¿Qué correo quieres enviar hoy?</h2>
       <p>Cuéntame qué quieres decir y a quiénes: un recordatorio, un seguimiento, una invitación… Armo el borrador y te guío paso a paso para revisarlo.</p>
@@ -3522,6 +3542,13 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
   };
   const cancelName = () => { if (nameAsk){ nameAsk.resolve(false); setNameAsk(null); } };
   const [dirty, setDirty] = useState(!!isNew);
+  /* respaldo local mientras hay cambios sin guardar + aviso al cerrar la pestaña */
+  const wasDirty = useRef(false);
+  const [localD] = useState(()=>{ const d = draftGet(initial.id); return d && !isNew && d.at > Date.parse(initial.updatedAt||0) + 1000 && JSON.stringify(d.cad.steps) !== JSON.stringify(initial.steps) ? d : null; });
+  const [showLocal, setShowLocal] = useState(!!localD);
+  useEffect(()=>{ if (!dirty || ro || cad.demo) return; const t = setTimeout(()=>draftPut(cad), 700); return ()=>clearTimeout(t); }, [cad, dirty]);
+  useEffect(()=>{ if (dirty) wasDirty.current = true; else if (wasDirty.current){ wasDirty.current = false; draftDel(cad.id); } }, [dirty]);
+  useEffect(()=>{ if (!dirty || ro) return; const h = e => { e.preventDefault(); e.returnValue = ""; return ""; }; window.addEventListener("beforeunload", h); return ()=>window.removeEventListener("beforeunload", h); }, [dirty]);
   const [w, setW] = useState(startAt||0);
   const [visited, setVisited] = useState(isNew ? (startAt||0) : 999);
   const [live, setLive] = useState({state:"idle", rows:[], at:null, err:null, key:null, truncated:false});
@@ -3710,6 +3737,9 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     <button className="btn sm ghost hdr-b" title="Copia un enlace con una vista bonita del borrador para que otra persona lo revise" aria-label="Compartir vista previa" onClick=${shareDraft}><${I} n="eye"/><span className="bl">Compartir vista previa</span></button>
     ${ro ? html`<span className="pill ro-pill"><${I} n="eye"/>Solo lectura</span>` : html`<button className="btn sm" disabled=${saving||!dirty} onClick=${()=>save(false)}>${dirty?"Guardar borrador":"Guardado"}</button>`}
   </div>
+  ${showLocal && localD && html`<div className="wrap crt-wrap"><div className="alert warn" style=${{margin:0}}><${I} n="alert"/><div className="grow"><b>Hay cambios sin guardar</b> de esta cadencia en este navegador (${fmtDT(new Date(localD.at).toISOString())}).</div>
+    <button className="btn sm primary" onClick=${()=>{ setCad(normalizeCadence({...localD.cad, id:cad.id, status:cad.status, real:cad.real, createdAt:cad.createdAt})); setDirty(true); setShowLocal(false); }}>Recuperar</button>
+    <button className="btn sm ghost" onClick=${()=>{ draftDel(cad.id); setShowLocal(false); }}>Descartar</button></div></div>`}
   ${ro && html`<div className="wrap crt-wrap"><div className="alert info" style=${{margin:0}}><${I} n="eye"/><div><b>Solo lectura.</b> Esta cadencia es de ${prettyMail(cad.createdBy||"") || "otra persona"}. Puedes ver todo, pero no editarla, activarla ni aprobarla.</div></div></div>`}
   ${cad.real && cad.real.id && html`<div className="wrap crt-wrap"><${CadResultsTop} cad=${cad} onSeeResults=${onSeeResults}/><${CadHistory} cad=${cad}/></div>`}
   ${!cad.demo && html`<div className="wrap crt-wrap"><${CadTimeline} cad=${cad} compact=${true} title="Historial de aprobación"/></div>`}
@@ -3839,7 +3869,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     <h3 style=${{fontSize:18,marginBottom:8}}>Tienes cambios sin guardar</h3>
     <p className="muted" style=${{marginTop:0}}>Si sales ahora, se pierden.</p>
     <div className="row" style=${{justifyContent:"flex-end",marginTop:18}}>
-      <button className="btn ghost" onClick=${onBack}>Salir sin guardar</button>
+      <button className="btn ghost" onClick=${()=>{ draftDel(cad.id); onBack(); }}>Salir sin guardar</button>
       <button className="btn blue" onClick=${()=>save(true)}>Guardar y salir</button>
     </div></div></div>`}`;
 }
