@@ -900,6 +900,7 @@ a.btn{text-decoration:none}
 .ck-fix{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px dashed var(--border);font-size:12.5px}
 .ck-from{color:var(--bad-fg);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--bad-fg) 50%,transparent)}
 .ck-to{color:var(--ok-fg);font-weight:600}.ck-arrow{color:var(--fg-3)}
+.eai{margin-top:14px}.eai .eyebrow svg{width:13px;height:13px;vertical-align:-2px}
 .ck-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ck-need{padding:8px 10px;border-radius:8px;background:var(--blue-50);color:var(--fg-1);border:1px solid color-mix(in srgb,var(--blue) 25%,transparent)}
 .ck-need.ok{background:var(--ok-bg,transparent);color:var(--ok-fg);border-color:transparent;padding:4px 0}
@@ -2822,7 +2823,7 @@ Cadencia: ${JSON.stringify({nombre:cad.name, pais:cadCountries(cad), canal:cad.s
     return ((out && out.items) || []).slice(0,6).map(x => {
       const c = x.cambio && typeof x.cambio === "object" && x.cambio.buscar && typeof x.cambio.reemplazar === "string" ? {step: Number(x.cambio.correo)-1, field: x.cambio.campo === "asunto" ? "subject" : "body", from: String(x.cambio.buscar), to: String(x.cambio.reemplazar)} : null;
       const fix = c && applyFix(cad, c) ? c : null;
-      return {lvl: x.nivel==="rojo" ? "bad" : "warn", t: (x.correo ? `Correo ${x.correo}: ` : "") + String(x.que_pasa||x.problema||""), d: String(x.que_hacer||x.sugerencia||""), ai:true, fix};
+      return {lvl: x.nivel==="rojo" ? "bad" : "warn", t: (x.correo ? `Correo ${x.correo}: ` : "") + String(x.que_pasa||x.problema||""), d: String(x.que_hacer||x.sugerencia||""), ai:true, fix, step: x.correo ? Number(x.correo)-1 : (c ? c.step : null)};
     });
   } catch(e){ return null; }
 }
@@ -2839,6 +2840,49 @@ function applyFix(cad, f){
   const n = JSON.parse(JSON.stringify(cad));
   n.steps[f.step][f.field] = cur.replace(from, to);
   return n;
+}
+/* La revisión de la IA se guarda por contenido de la cadencia: el correo y la ventana de activación comparten resultado y decisiones */
+const AI_CACHE = new Map(); const AI_DEC = {};
+const aiKey = cad => JSON.stringify([cad.name, (cad.steps||[]).map(s=>[s.subject, s.body, s.day, s.req && s.req.sendAt])]);
+function cachedCadenceAI(cad, force){
+  const k = aiKey(cad);
+  if (force || !AI_CACHE.has(k)) { const p = runCadenceAI(cad).then(r => { if (r===null) AI_CACHE.delete(k); return r; }); AI_CACHE.set(k, p); if (AI_CACHE.size > 30) AI_CACHE.delete(AI_CACHE.keys().next().value); }
+  return AI_CACHE.get(k);
+}
+const aiDecGet = (cadId, t) => (AI_DEC[cadId] || {})[t] || null;
+const aiDecSet = (cadId, t, v) => { const m = AI_DEC[cadId] = AI_DEC[cadId] || {}; if (v) m[t] = v; else delete m[t]; window.dispatchEvent(new CustomEvent("gv-aidec", {detail:cadId})); };
+/* Sugerencias de la IA solo de este correo, mientras se edita */
+function EmailAI({cad, i, upd}){
+  const [st, setSt] = useState({loading:false, items:null, key:null});
+  const [, force] = useState(0);
+  const key = aiKey(cad);
+  const run = (f) => { if (!caps.sample) return; const k = aiKey(cad); setSt(x=>({...x, loading:true}));
+    cachedCadenceAI(cad, f).then(items => setSt({loading:false, items: items || [], key:k, failed: items===null})); };
+  useEffect(()=>{ if (AI_CACHE.has(key) || !st.items) run(false); }, [i]);
+  useEffect(()=>{ const h = e => { if (e.detail===cad.id) force(n=>n+1); }; window.addEventListener("gv-aidec", h); return ()=>window.removeEventListener("gv-aidec", h); },[cad.id]);
+  if (!caps.sample) return null;
+  const mine = (st.items||[]).filter(x => x.step===i);
+  const stale = st.items && st.key !== key;
+  const doFix = x => { if (!x.fix) return; const n = applyFix(cad, x.fix); if (!n){ pushToast("Ese texto ya cambió: corrígelo a mano.", "bad"); return; }
+    /* el resto de las sugerencias (y lo que ya decidiste) sigue valiendo para el texto corregido: no se vuelve a preguntar a la IA */
+    const nk = aiKey(n); const keep = (st.items||[]).map(y => y===x ? {...y, fix:null} : (y.fix && !applyFix(n, y.fix) ? {...y, fix:null} : y));
+    AI_CACHE.set(nk, Promise.resolve(keep)); setSt(v=>({...v, items:keep, key:nk}));
+    upd(c=>{ c.steps[x.fix.step][x.fix.field] = n.steps[x.fix.step][x.fix.field]; }); aiDecSet(cad.id, x.t, "aplicado"); pushToast("Cambio aplicado en el correo "+(x.fix.step+1)); };
+  return html`<div className="card pad eai">
+    <div className="row" style=${{gap:10,flexWrap:"wrap"}}><span className="eyebrow grow"><${I} n="spark"/> Sugerencias de la IA para este correo</span>
+      ${st.loading ? html`<span className="muted" style=${{fontSize:12.5}}><span className="spin"></span> Leyendo los correos…</span>`
+        : html`<button className="linkbtn" onClick=${()=>run(true)}>${st.items ? (stale ? "Cambiaste el texto · Revisar de nuevo" : "Revisar de nuevo") : "Revisar con IA"}</button>`}</div>
+    ${st.failed && html`<p className="muted" style=${{margin:"8px 0 0",fontSize:13}}>No pude revisar ahora. Intenta de nuevo en un momento.</p>`}
+    ${st.items && !st.failed && !mine.length && !st.loading && html`<p className="muted" style=${{margin:"8px 0 0",fontSize:13}}>✓ La IA no ve nada que corregir en este correo.</p>`}
+    ${mine.length > 0 && html`<ul className="ck-list">${mine.map((x,k)=>{ const d = aiDecGet(cad.id, x.t); return html`<li key=${k} className=${"ck-i "+x.lvl+(d?" done":"")}><span className="ck-dot"></span><div className="grow">
+      <b>${x.t.replace(/^Correo \d+: /,"")}</b>${x.d && html`<small><b>Qué hacer:</b> ${x.d}</small>`}
+      ${x.fix && !d && html`<div className="ck-fix"><span className="ck-from">«${x.fix.from.length>90 ? x.fix.from.slice(0,90)+"…" : x.fix.from}»</span><span className="ck-arrow">→</span><span className="ck-to">«${x.fix.to.length>90 ? x.fix.to.slice(0,90)+"…" : x.fix.to}»</span></div>`}
+      ${!d ? html`<div className="ck-acts">${x.fix && html`<button className="btn sm blue" onClick=${()=>doFix(x)}><${I} n="check"/>Aplicar cambio</button>`}
+          <button className="btn sm" onClick=${()=>aiDecSet(cad.id, x.t, "ignorado")}>Ignorar</button><button className="btn sm" onClick=${()=>aiDecSet(cad.id, x.t, "no_aplica")}>No aplica</button></div>`
+        : html`<small className="ck-ok-t">${d==="aplicado" ? "✓ Cambio aplicado" : d==="ignorado" ? "Ignorada: se envía así" : "Marcada como «no aplica»"} · <button className="linkbtn inline" onClick=${()=>aiDecSet(cad.id, x.t, null)}>Deshacer</button></small>`}
+    </div></li>`; })}</ul>`}
+    ${mine.length > 0 && html`<p className="muted" style=${{margin:"8px 0 0",fontSize:12.5}}>Lo que decidas aquí ya queda marcado al solicitar la activación.</p>`}
+  </div>`;
 }
 /* ---------------- Historial de la cadencia: quién la pidió, qué decidió con la IA, quién la aprobó y cuándo ---------------- */
 async function tlAdd(cadId, ev){
@@ -2891,10 +2935,12 @@ function CadenceCheck({cad, rows, onBad, title, onApply, onDecisions}){
   const run = ()=>{ let alive = true;
     setSt({loading:true, items:[], ai:null, aiLoading:!!caps.sample}); setDec({});
     runCadenceCheck(cad, rows).then(items => { if (alive) setSt(s => ({...s, loading:false, items})); }).catch(()=>{ if (alive) setSt(s => ({...s, loading:false, items:[{lvl:"info", t:"No pude completar la revisión automática."}]})); });
-    if (caps.sample) runCadenceAI(cad).then(ai => { if (alive) setSt(s => ({...s, ai, aiLoading:false})); });
+    if (caps.sample) cachedCadenceAI(cad, nonce>0).then(ai => { if (!alive) return; setSt(s => ({...s, ai, aiLoading:false}));
+      /* las decisiones tomadas en cada correo se respetan */
+      setDec(d0 => { const n = {...d0}; (ai||[]).forEach((x,j) => { const v = aiDecGet(cad.id, x.t); if (v) n["ai"+j] = v; }); return n; }); });
     return ()=>{ alive = false; }; };
   useEffect(run, [key]);
-  const all = [...st.items, ...(st.ai||[])].map((x,i)=>({...x, k:i}));
+  const all = [...st.items.map((x,i)=>({...x, k:"r"+i})), ...(st.ai||[]).map((x,j)=>({...x, k:"ai"+j}))];
   const pending = all.filter(x => !dec[x.k]);
   const bad = pending.filter(x=>x.lvl==="bad").length, warn = pending.filter(x=>x.lvl==="warn").length;
   useEffect(()=>{ onBad && onBad(st.loading ? -1 : bad); }, [bad, st.loading]);
@@ -2909,10 +2955,10 @@ function CadenceCheck({cad, rows, onBad, title, onApply, onDecisions}){
   const shown = open ? show : show.slice(0, nShow);
   const fixable = pending.filter(x => x.fix).length;
   const doFix = async x => { if (!onApply || !x.fix) return; setBusy(x.k);
-    try { const ok = await onApply(x.fix); if (ok !== false){ setDec(d => ({...d, [x.k]:"aplicado"})); pushToast("Cambio aplicado en el correo " + (x.fix.step+1)); } else pushToast("Ese texto ya cambió: corrígelo a mano.", "bad"); }
+    try { const ok = await onApply(x.fix); if (ok !== false){ setDec(d => ({...d, [x.k]:"aplicado"})); if (x.ai) aiDecSet(cad.id, x.t, "aplicado"); pushToast("Cambio aplicado en el correo " + (x.fix.step+1)); } else pushToast("Ese texto ya cambió: corrígelo a mano.", "bad"); }
     catch(e){ pushToast("No se pudo aplicar el cambio.", "bad"); }
     setBusy(null); };
-  const mark = (x, v) => setDec(d => { const n = {...d}; if (v) n[x.k] = v; else delete n[x.k]; return n; });
+  const mark = (x, v) => { if (x.ai) aiDecSet(cad.id, x.t, v); setDec(d => { const n = {...d}; if (v) n[x.k] = v; else delete n[x.k]; return n; }); };
   return html`<div className="ck">
     <div className="ck-h"><b>${title || "Revisión automática"}</b>
       ${st.loading ? html`<span className="muted"><span className="spin"></span> Revisando lista, historial y Zoho…</span>`
@@ -2928,7 +2974,7 @@ function CadenceCheck({cad, rows, onBad, title, onApply, onDecisions}){
         ${x.fix && !dec[x.k] && html`<div className="ck-fix"><span className="ck-from">«${x.fix.from.length>90 ? x.fix.from.slice(0,90)+"…" : x.fix.from}»</span><span className="ck-arrow">→</span><span className="ck-to">«${x.fix.to.length>90 ? x.fix.to.slice(0,90)+"…" : x.fix.to}»</span></div>`}
         ${!dec[x.k] && ((x.fix && onApply) || (x.ai && onDecisions)) && html`<div className="ck-acts">
           ${x.fix && onApply && html`<button className="btn sm blue" disabled=${busy===x.k} onClick=${()=>doFix(x)}>${busy===x.k ? html`<span className="spin"></span>` : html`<${I} n="check"/>`}Aplicar cambio</button>`}
-          ${x.ai && onDecisions && html`<button className="btn sm ghost" onClick=${()=>mark(x,"ignorado")}>Ignorar</button><button className="btn sm ghost" onClick=${()=>mark(x,"no_aplica")}>No aplica</button>`}</div>`}
+          ${x.ai && onDecisions && html`<button className="btn sm" onClick=${()=>mark(x,"ignorado")}>Ignorar</button><button className="btn sm" onClick=${()=>mark(x,"no_aplica")}>No aplica</button>`}</div>`}
         ${dec[x.k] && html`<small className="ck-ok-t">${dec[x.k]==="aplicado" ? "✓ Cambio aplicado" : dec[x.k]==="ignorado" ? "Ignorada: se envía así" : "Marcada como «no aplica»"}${dec[x.k]!=="aplicado" && html` · <button className="linkbtn inline" onClick=${()=>mark(x,null)}>Deshacer</button>`}</small>`}
       </div></li>`)}</ul>
       ${show.length > nShow && html`<button className="linkbtn" onClick=${()=>setOpen(v=>!v)}>${open ? "Ver menos" : `Ver ${show.length-nShow} más`}</button>`}`}
@@ -3723,7 +3769,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
         <textarea id="req-note" className="in" rows="2" value=${typed} onChange=${e=>setTyped(e.target.value)} placeholder="Ej: es para los tratos fríos de la feria de octubre"></textarea>`
       : html`<p style=${{color:"var(--fg-2)",fontSize:14,margin:"10px 0 8px"}}>Los correos <b>se enviarán de verdad</b> a clientes. Puedes pausarlo cuando quieras. Para confirmar, escribe <b>ACTIVAR</b>:</p>
       <input className="in" value=${typed} onChange=${e=>setTyped(e.target.value)} placeholder="ACTIVAR" aria-label="Escribe ACTIVAR para confirmar" autoFocus/>`}`}
-      ${realChk && !realChk.loading && !realChk.blocked && aiDec && (aiDec.wait || aiDec.left>0) && html`<p className="muted" style=${{fontSize:12.5,margin:"12px 0 0",textAlign:"right"}}>${aiDec.wait ? "Esperando la revisión de la IA…" : `Falta decidir ${aiDec.left} ${plural(aiDec.left,"sugerencia","sugerencias")} de la IA (Aplicar, Ignorar o No aplica).`}</p>`}
+      ${realChk && !realChk.loading && !realChk.blocked && aiDec && (aiDec.wait || aiDec.left>0) && html`<p className="muted" style=${{fontSize:12.5,margin:"12px 0 0",textAlign:"right"}}>${aiDec.wait ? "Esperando la revisión de la IA…" : `Falta decidir ${aiDec.left} ${plural(aiDec.left,"sugerencia","sugerencias")} de la IA: arriba, toca «Ignorar» o «No aplica» (o «Aplicar cambio») en cada una.`}</p>`}
       <div className="row" style=${{justifyContent:"flex-end",marginTop:20}}>
         <button className="btn ghost" onClick=${()=>setAct(null)}>Cancelar</button>
         ${realChk && realChk.requestMode
@@ -4475,8 +4521,7 @@ function WzEmail({cad, i, upd, env, mod, ctx, sample, live, liveKey, runLive, si
         </div>
       </div>
     </div>
-
-
+    <${EmailAI} cad=${cad} i=${i} upd=${upd}/>
 
     <div className="wz-add">
       ${i===n-1 ? html`<span>¿Quieres enviar otro correo después de este?</span><button className="btn" onClick=${onAdd}><${I} n="plus"/>Agregar correo ${n+1}</button>` : html`<span></span>`}
