@@ -900,7 +900,7 @@ a.btn{text-decoration:none}
 .ck-fix{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;margin-top:6px;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px dashed var(--border);font-size:12.5px}
 .ck-from{color:var(--bad-fg);text-decoration:line-through;text-decoration-color:color-mix(in srgb,var(--bad-fg) 50%,transparent)}
 .ck-to{color:var(--ok-fg);font-weight:600}.ck-arrow{color:var(--fg-3)}
-.eai{margin-top:14px}.eai .eyebrow svg{width:13px;height:13px;vertical-align:-2px}
+.eai{margin-top:14px}.bl-why{color:var(--fg-3);margin-left:4px;font-size:11.5px}.eai .eyebrow svg{width:13px;height:13px;vertical-align:-2px}
 .ck-acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .ck-need{padding:8px 10px;border-radius:8px;background:var(--blue-50);color:var(--fg-1);border:1px solid color-mix(in srgb,var(--blue) 25%,transparent)}
 .ck-need.ok{background:var(--ok-bg,transparent);color:var(--ok-fg);border-color:transparent;padding:4px 0}
@@ -2675,7 +2675,7 @@ function Approvals({reqs, cads, env, onOpen, onSave}){
     ${(()=>{ const r = peek && pend.find(x=>x.id===peek); const c = r && cads.find(x=>x.id===r.cadId); if (!r || !c) return null;
       return html`<${ApprovalPeek} r=${r} c=${c} by=${names[r.by] || prettyMail(r.by||"") || "Alguien del equipo"} busy=${busy===r.id}
         onApply=${async f=>{ const n = applyFix(c, f); if (!n) return false; await onSave(n); return true; }}
-        onExclude=${async em=>{ await onSave(withExclude(c, em)); return true; }}
+        onExclude=${async (em, why)=>{ await onSave(withExclude(c, em, why)); return true; }}
         onClose=${()=>setPeek(null)} onOpen=${()=>{ setPeek(null); onOpen(c,false,999); }}
         onDecide=${async (ok, aiDec)=>{ await decide(r, ok, aiDec); setPeek(null); }}/>`; })()}
   </section>`;
@@ -2743,8 +2743,12 @@ async function ckZohoLookup(cad, emails){
 }
 const ckList = (arr, n=8) => arr.length ? arr.slice(0,n).join(", ") + (arr.length>n ? ` y ${arr.length-n} más` : "") : "";
 /* saca correos de esta cadencia (quedan en «Correos excluidos» de la cadencia; el motor no los inscribe) */
-const withExclude = (cad, emails) => { const n = JSON.parse(JSON.stringify(cad)); n.settings = n.settings || {};
-  n.settings.excludeEmails = [...new Set([...(n.settings.excludeEmails||[]), ...emails.map(e=>String(e).toLowerCase().trim()).filter(Boolean)])].sort(); return n; };
+const withExclude = (cad, emails, why) => { const n = JSON.parse(JSON.stringify(cad)); n.settings = n.settings || {};
+  const list = emails.map(e=>String(e).toLowerCase().trim()).filter(Boolean);
+  n.settings.excludeEmails = [...new Set([...(n.settings.excludeEmails||[]), ...list])].sort();
+  if (why){ const r = n.settings.excludeReasons = {...(n.settings.excludeReasons||{})}; list.forEach(e => { r[e] = (typeof why === "object" ? why[e] : why) || r[e] || ""; }); }
+  return n; };
+const dropExclude = (S, e) => { S.excludeEmails = (S.excludeEmails||[]).filter(y=>y!==e); if (S.excludeReasons){ S.excludeReasons = {...S.excludeReasons}; delete S.excludeReasons[e]; } };
 async function runCadenceCheck(cad, rows){
   const exSet = new Set(((cad.settings && cad.settings.excludeEmails) || []).map(e => String(e).toLowerCase()));
   const items = []; const people = (rows && rows.length ? rows : (isList(cad) ? listRows(cad) : [])).filter(x => x && x.email && !exSet.has(String(x.email).toLowerCase()));
@@ -2757,14 +2761,14 @@ async function runCadenceCheck(cad, rows){
     if (bad.length) items.push({lvl:"warn", t:`${bad.length} ${plural(bad.length,"fila tiene","filas tienen")} un correo que no sirve (se salta)`, d: ckList(bad.map(e=>e.replace(/\s+/g," ")),5)});
   }
   const typo = emails.filter(e => CK_TYPO.some(re => re.test(e)));
-  if (typo.length) items.push({lvl:"warn", t:`${typo.length} ${plural(typo.length,"correo parece","correos parecen")} mal escrito${typo.length>1?"s":""}`, d: ckList(typo), drop: typo});
+  if (typo.length) items.push({lvl:"warn", t:`${typo.length} ${plural(typo.length,"correo parece","correos parecen")} mal escrito${typo.length>1?"s":""}`, d: ckList(typo), drop: typo, why:"Correo que parece mal escrito"});
   const internal = emails.filter(e => /@(geovictoria|geo-victoria)\./.test(e));
-  if (internal.length) items.push({lvl:"warn", t:`${internal.length} ${plural(internal.length,"correo es","correos son")} de GeoVictoria`, d: ckList(internal), drop: internal});
+  if (internal.length) items.push({lvl:"warn", t:`${internal.length} ${plural(internal.length,"correo es","correos son")} de GeoVictoria`, d: ckList(internal), drop: internal, why:"Correo de GeoVictoria"});
   const countries = cadCountries(cad).length ? cadCountries(cad) : (terrOfMail(creator) || []);
   if (countries.length){
     const out = emails.filter(e => { const t = e.split(".").pop(); if (/@(gmail|hotmail|outlook|live|yahoo|icloud|msn|aol|prodigy)\./.test(e)) return false; return CK_TLD[t] && !countries.some(c => terrNorm(c)===terrNorm(CK_TLD[t])); });
     if (out.length){ const by = {}; out.forEach(e => { const c = CK_TLD[e.split(".").pop()]; by[c] = (by[c]||0)+1; });
-      items.push({lvl:"warn", t:`${out.length} ${plural(out.length,"correo es","correos son")} de otro país (por el dominio)`, d: Object.entries(by).map(([c,k])=>`${c}: ${k}`).join(" · ")+" — "+ckList(out,5)+`. La cadencia es para ${andJoin(countries)}.`, drop: out}); }
+      items.push({lvl:"warn", t:`${out.length} ${plural(out.length,"correo es","correos son")} de otro país (por el dominio)`, d: Object.entries(by).map(([c,k])=>`${c}: ${k}`).join(" · ")+" — "+ckList(out,5)+`. La cadencia es para ${andJoin(countries)}.`, drop: out, why: Object.fromEntries(out.map(e => [e, `Correo de otro país (${CK_TLD[e.split(".").pop()]})`]))}); }
   }
   // 2) historial en la herramienta
   let hist = null;
@@ -2772,8 +2776,8 @@ async function runCadenceCheck(cad, rows){
     try { hist = await sbJson(`select public.cadence_check(${sqlStr(JSON.stringify({src:cad.id, emails:emails.slice(0,3000)}))}) as r;`); } catch(e){ hist = null; }
   }
   if (hist){
-    if ((hist.unsub||[]).length) items.push({lvl:"bad", t:`${hist.unsub.length} ${plural(hist.unsub.length,"persona se dio","personas se dieron")} de baja antes`, d: ckList(hist.unsub)+". No deben recibir más correos.", drop: hist.unsub});
-    if ((hist.bounced||[]).length) items.push({lvl:"warn", t:`${hist.bounced.length} ${plural(hist.bounced.length,"correo rebotó","correos rebotaron")} antes`, d: ckList(hist.bounced)+". Conviene sacarlos: suben la tasa de rebote.", drop: hist.bounced});
+    if ((hist.unsub||[]).length) items.push({lvl:"bad", t:`${hist.unsub.length} ${plural(hist.unsub.length,"persona se dio","personas se dieron")} de baja antes`, d: ckList(hist.unsub)+". No deben recibir más correos.", drop: hist.unsub, why:"Se dio de baja antes"});
+    if ((hist.bounced||[]).length) items.push({lvl:"warn", t:`${hist.bounced.length} ${plural(hist.bounced.length,"correo rebotó","correos rebotaron")} antes`, d: ckList(hist.bounced)+". Conviene sacarlos: suben la tasa de rebote.", drop: hist.bounced, why:"Rebotó en un envío anterior"});
     (hist.overlap||[]).forEach(o => items.push({lvl:"warn", t:`${o.n} ${plural(o.n,"persona está","personas están")} en «${o.name}»${o.cst==="paused"?" (pausada)":""}`, d:`Una persona solo puede estar en una cadencia activa: ${plural(o.n,"esta persona podría quedar","estas personas podrían quedar")} fuera. Ej.: ${ckList(o.sample||[],3)}.`}));
     if (hist.recent > 0) items.push({lvl:"info", t:`${hist.recent} ${plural(hist.recent,"persona recibió","personas recibieron")} otro correo nuestro en los últimos 14 días`});
   }
@@ -2792,15 +2796,15 @@ async function runCadenceCheck(cad, rows){
     }
   }
   if (zl){
-    const clients = [], open = [], openE = [];
+    const clients = [], open = [], openE = [], openWhy = {};
     Object.entries(zl.deals).forEach(([e, ds]) => {
       if (ds.some(d => /factur|ganad|won|cliente/i.test(d.stage))) clients.push(e);
       const mine = st.channel!=="hubspot" && st.sender==="user" ? String(st.senderEmail||"").toLowerCase() : creator;
       const o = ds.find(d => !/perdid|lost|factur|ganad|won|cliente/i.test(d.stage) && d.ownerEmail && !sameMail(d.ownerEmail, mine));
-      if (o){ open.push(`${e} (${o.owner}: ${o.stage})`); openE.push(e); }
+      if (o){ open.push(`${e} (${o.owner}: ${o.stage})`); openE.push(e); openWhy[e] = `Trato abierto con ${o.owner} (${o.stage})`; }
     });
-    if (clients.length) items.push({lvl:"bad", t:`${clients.length} ${plural(clients.length,"persona es cliente","personas son clientes")} hoy (trato facturando o ganado)`, d: ckList(clients)+". Revisa si el mensaje tiene sentido para un cliente.", drop: clients});
-    if (open.length) items.push({lvl:"warn", t:`${open.length} ${plural(open.length,"persona tiene","personas tienen")} un trato abierto con otro ejecutivo`, d: ckList(open,6), drop: openE});
+    if (clients.length) items.push({lvl:"bad", t:`${clients.length} ${plural(clients.length,"persona es cliente","personas son clientes")} hoy (trato facturando o ganado)`, d: ckList(clients)+". Revisa si el mensaje tiene sentido para un cliente.", drop: clients, why: Object.fromEntries(clients.map(e => { const d = (zl.deals[e]||[]).find(d => /factur|ganad|won|cliente/i.test(d.stage)); return [e, `Ya es cliente${d ? ` (${d.stage}${d.owner ? ", "+d.owner : ""})` : ""}`]; }))});
+    if (open.length) items.push({lvl:"warn", t:`${open.length} ${plural(open.length,"persona tiene","personas tienen")} un trato abierto con otro ejecutivo`, d: ckList(open,6), drop: openE, why: openWhy});
     if (zl.checked < emails.length) items.push({lvl:"info", t:`En Zoho revisé los primeros ${zl.checked} de ${emails.length} correos`});
   }
   // 4) textos y fechas
@@ -2905,6 +2909,7 @@ function tlText(e){
   if (e.kind==="activate") return e.what==="update" ? "aplicó cambios al envío real" : "activó el envío real";
   if (e.kind==="pause") return "pausó el envío real";
   if (e.kind==="cancel") return "canceló su solicitud";
+  if (e.kind==="exclude") return `sacó ${e.n} ${e.n===1 ? "correo" : "correos"} de la cadencia`;
   return e.kind || "";
 }
 function CadTimeline({cad, compact, title}){
@@ -2964,7 +2969,7 @@ function CadenceCheck({cad, rows, onBad, title, onApply, onDecisions, onExclude}
     catch(e){ pushToast("No se pudo aplicar el cambio.", "bad"); }
     setBusy(null); };
   const doDrop = async x => { if (!onExclude || !(x.drop||[]).length) return; setBusy(x.k);
-    try { const ok = await onExclude(x.drop); if (ok !== false){ setDec(d => ({...d, [x.k]:"excluido"})); pushToast(`${x.drop.length} ${plural(x.drop.length,"correo sacado","correos sacados")} de esta cadencia`); } }
+    try { const ok = await onExclude(x.drop, x.why || x.t); if (ok !== false){ setDec(d => ({...d, [x.k]:"excluido"})); tlAdd(cad.id, {kind:"exclude", n:x.drop.length, note: typeof x.why === "string" ? x.why : x.t.replace(/^\d+ /,"")}); pushToast(`${x.drop.length} ${plural(x.drop.length,"correo sacado","correos sacados")} de esta cadencia`); } }
     catch(e){ pushToast("No se pudieron sacar.", "bad"); }
     setBusy(null); };
   const mark = (x, v) => { if (x.ai) aiDecSet(cad.id, x.t, v); setDec(d => { const n = {...d}; if (v) n[x.k] = v; else delete n[x.k]; return n; }); };
@@ -3762,7 +3767,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       ${!(cad.real && cad.real.id) && nameProblem(cad) && html`<div className="alert bad"><${I} n="alert"/><div>${nameProblem(cad)} Cámbialo en «Nombre de la cadencia», arriba en esta misma página.</div></div>`}
       <${AudienceReview} cad=${cad} rows=${isList(cad) ? null : realChk.rows} n=${realChk.n}/>
       <${CadenceCheck} cad=${cad} rows=${realChk.rows} onBad=${setCkBad} onDecisions=${setAiDec}
-        onExclude=${em=>{ setCad(c=>normalizeCadence(withExclude(c, em))); setDirty(true); setRealChk(r=>r && r.n ? {...r, n:Math.max(0, r.n - em.length)} : r); return true; }} onApply=${f=>{ if (!applyFix(cad, f)) return false; setCad(c=>{ const m = applyFix(c, f); return m ? normalizeCadence(m) : c; }); setDirty(true); return true; }}/>
+        onExclude=${(em, why)=>{ setCad(c=>normalizeCadence(withExclude(c, em, why))); setDirty(true); setRealChk(r=>r && r.n ? {...r, n:Math.max(0, r.n - em.length)} : r); return true; }} onApply=${f=>{ if (!applyFix(cad, f)) return false; setCad(c=>{ const m = applyFix(c, f); return m ? normalizeCadence(m) : c; }); setDirty(true); return true; }}/>
       ${ckBad>0 && html`<label className="aud-ok ck-ok"><input type="checkbox" checked=${ckOk} onChange=${e=>setCkOk(e.target.checked)}/><span>Vi lo que está <b>para corregir</b> en la revisión automática y aun así quiero seguir.</span></label>`}
       <label className="aud-ok"><input type="checkbox" checked=${!!realChk.audOk} onChange=${e=>{ const v = e.target.checked; setRealChk(r=>({...r, audOk:v})); }}/><span>Revisé los filtros y los países: es a quien le quiero escribir.</span></label>
       <div className="real-sum">
@@ -4817,7 +4822,7 @@ function WzReview({cad, upd, mod, env, live, liveKey, runLive, sims, onEdit, onE
       <div className="st-row last"><span className="st-ic g"><${I} n="flag"/></span><div className="grow"><b>Termina después del correo ${cad.steps.length}.</b> Cada correo se envía una sola vez. Si el día que le toca a un correo no se cumplen sus condiciones (o el anterior rebotó), ese correo no se envía y la persona sale de la cadencia.</div></div>
     </div>
     <${CadenceCheck} cad=${cad} rows=${live && live.state==="done" && live.key===liveKey ? live.rows : null} title="Revisión automática antes de enviar"
-      onExclude=${em=>{ upd(c=>{ const m = withExclude(c, em); c.settings.excludeEmails = m.settings.excludeEmails; }); return true; }}
+      onExclude=${(em, why)=>{ upd(c=>{ const m = withExclude(c, em, why); c.settings.excludeEmails = m.settings.excludeEmails; c.settings.excludeReasons = m.settings.excludeReasons; }); return true; }}
       onApply=${f=>{ if (!applyFix(cad, f)) return false; upd(c=>{ const m = applyFix(c, f); if (m) c.steps[f.step][f.field] = m.steps[f.step][f.field]; }); return true; }}/>
     <div className="card pad" style=${{margin:"18px 0"}}><${LiveMatch} cad=${cad} mod=${mod} live=${live} liveKey=${liveKey} runLive=${runLive} sims=${sims} env=${env}/></div>
     <div className="review-grid">
@@ -5150,7 +5155,7 @@ async function readExclusionFile(file){
   return parseExclusions(tokens);
 }
 function isGvMail(x){ return /(^|[.@])geo-?victoria\.com$/i.test(x); }
-function ExclusionBox({emails, domains, files, onAdd, onRemoveEmail, onRemoveDomain, onClearEmails, canEdit, hint}){
+function ExclusionBox({emails, domains, files, onAdd, onRemoveEmail, onRemoveDomain, onClearEmails, canEdit, hint, reasons}){
   const [txt, setTxt] = useState(""); const [err, setErr] = useState(null); const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false); const [showAll, setShowAll] = useState(false);
   const inRef = useRef(null);
   const add = ()=>{
@@ -5175,7 +5180,7 @@ function ExclusionBox({emails, domains, files, onAdd, onRemoveEmail, onRemoveDom
     ${domains.length > 0 && html`<div className="excl-h">Dominios <span className="muted">· ${domains.length}</span></div>
       <div className="bl-chips">${domains.map(d=>html`<span key=${d} className="bl-chip">${d}${canEdit && html`<button aria-label=${"Quitar "+d} title="Quitar" onClick=${()=>onRemoveDomain(d)}>×</button>`}</span>`)}</div>`}
     ${emails.length > 0 && html`<div className="excl-h">Correos <span className="muted">· ${emails.length.toLocaleString("es")}</span>${canEdit && html`<button className="linkbtn" style=${{marginLeft:"auto"}} onClick=${onClearEmails}>Quitar todos</button>`}</div>
-      <div className="bl-chips">${shownEmails.map(d=>html`<span key=${d} className="bl-chip">${d}${canEdit && html`<button aria-label=${"Quitar "+d} title="Quitar" onClick=${()=>onRemoveEmail(d)}>×</button>`}</span>`)}
+      <div className="bl-chips">${shownEmails.map(d=>html`<span key=${d} className="bl-chip" title=${(reasons && reasons[d]) || ""}>${d}${reasons && reasons[d] && html`<small className="bl-why">· ${reasons[d]}</small>`}${canEdit && html`<button aria-label=${"Quitar "+d} title="Quitar" onClick=${()=>onRemoveEmail(d)}>×</button>`}</span>`)}
       ${emails.length > 30 && html`<button className="linkbtn" onClick=${()=>setShowAll(v=>!v)}>${showAll ? "Ver menos" : `Ver los ${emails.length.toLocaleString("es")}`}</button>`}</div>`}
     ${(files||[]).length > 0 && html`<p className="muted" style=${{fontSize:12.5,margin:"8px 0 0"}}>Archivos cargados: ${files.map(f=>`«${f.name}» (${fmtDT(f.at)})`).join(" · ")}</p>`}
     ${canEdit && html`<div className="row" style=${{gap:8,marginTop:(domains.length||emails.length)?12:0,flexWrap:"wrap"}}>
@@ -5198,11 +5203,11 @@ function ExcludeDomains({cad, upd}){
   return html`<div className="card pad base-card" style=${{marginTop:16}}>
     <h3 style=${{marginBottom:4}}>Exclusiones <span className="muted" style=${{fontWeight:400,fontSize:13}}>· opcional</span></h3>
     <p className="muted" style=${{marginTop:0,fontSize:13.5}}>Esta cadencia no le escribe a estos correos ni a nadie de estos dominios o sus subdominios (excluir <b>empresa.com</b> también deja fuera <b>ventas.empresa.com</b>). Por ejemplo: competidores, clientes actuales, correos personales o una lista que te pasaron.</p>
-    <${ExclusionBox} emails=${emails} domains=${domains} files=${S.excludeFiles||[]} canEdit=${true}
+    <${ExclusionBox} emails=${emails} domains=${domains} files=${S.excludeFiles||[]} canEdit=${true} reasons=${S.excludeReasons||null}
       onAdd=${(r, file)=>upd(c=>{ c.settings.excludeEmails = [...new Set([...(c.settings.excludeEmails||[]), ...r.emails])].sort(); c.settings.excludeDomains = [...new Set([...(c.settings.excludeDomains||[]), ...r.domains])].sort(); if (file) c.settings.excludeFiles = [...(c.settings.excludeFiles||[]), file].slice(-20); })}
-      onRemoveEmail=${x=>upd(c=>{ c.settings.excludeEmails = (c.settings.excludeEmails||[]).filter(y=>y!==x); })}
+      onRemoveEmail=${x=>upd(c=>{ dropExclude(c.settings, x); })}
       onRemoveDomain=${x=>upd(c=>{ c.settings.excludeDomains = (c.settings.excludeDomains||[]).filter(y=>y!==x); })}
-      onClearEmails=${()=>upd(c=>{ c.settings.excludeEmails = []; c.settings.excludeFiles = []; })}/>
+      onClearEmails=${()=>upd(c=>{ c.settings.excludeEmails = []; c.settings.excludeFiles = []; c.settings.excludeReasons = {}; })}/>
     ${(emails.length > 0 || domains.length > 0) && html`<p className="muted" style=${{fontSize:12.5,margin:"10px 0 0"}}>${out !== null ? html`<b>${out}</b> ${plural(out,"persona del archivo queda","personas del archivo quedan")} fuera. ` : ""}Quien quede fuera aparece en Resultados y en el historial de la cadencia con el motivo «excluido». Si la cadencia ya está enviando, aplica los cambios al envío real para que corra.</p>`}
   </div>`;
 }
