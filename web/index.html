@@ -3246,7 +3246,7 @@ const EMPTY_ART = html`<svg className="empty-art" viewBox="0 0 220 120" aria-hid
 function addKind(c){ return isList(c) ? "list" : (c.settings && c.settings.enrollMode==="once") ? "once" : "continuous"; }
 function mergeListRows(cad, cols, rows){
   const L = cad.list || {}; const om = L.map || {};
-  const nm = {email:guessCol(cols, rows, "email"), name:guessCol(cols, rows, "name"), company:guessCol(cols, rows, "company"), ownerEmail:guessCol(cols, rows, "ownerEmail"), ownerName:guessCol(cols, rows, "ownerName"), meeting:guessCol(cols, rows, "meeting")};
+  const nm = {email:guessCol(cols, rows, "email"), name:guessCol(cols, rows, "name"), company:guessCol(cols, rows, "company"), ownerEmail:guessCol(cols, rows, "ownerEmail"), ownerName:guessCol(cols, rows, "ownerName"), meeting:guessCol(cols, rows, "meeting"), phone:guessCol(cols, rows, "phone"), title:guessCol(cols, rows, "title")};
   if (!nm.email) throw new Error("No encontré una columna de correos en el archivo.");
   const have = new Set(listRows(cad).map(d=>d.email)); const seen = new Set();
   let dup = 0, bad = 0; const add = [];
@@ -3262,7 +3262,8 @@ function mergeListRows(cad, cols, rows){
   const columns = [...new Set([...(L.columns||[]), ...cols])];
   const room = Math.max(0, LIST_MAX - (L.rows||[]).length);
   const take = add.slice(0, room);
-  const next = {...cad, list:{...L, columns, map:{...om, email:om.email || "email"}, rows:[...(L.rows||[]), ...take], at:new Date().toISOString(), added:(L.added||0)+take.length}};
+  const mm = {...om}; Object.keys(nm).forEach(k => { if (!mm[k] && nm[k]) mm[k] = nm[k]; }); mm.email = om.email || "email";
+  const next = {...cad, list:{...L, columns, map:mm, rows:[...(L.rows||[]), ...take], at:new Date().toISOString(), added:(L.added||0)+take.length}};
   return {next, n:take.length, dup, bad, over:add.length-take.length};
 }
 function AddPeople({cad, onSave, onClose}){
@@ -4048,6 +4049,8 @@ function guessCol(cols, rows, kind){
   if (kind==="ownerEmail") return cols.find(c => has(c, ["correo","email","mail"]) && has(c, ["ejecutivo","vendedor","owner","kam","responsable","comercial","asesor"])) || "";
   if (kind==="meeting") return cols.find(c => has(c, ["agenda","agendamiento","calendly","hubspot meeting","meetings","link reunion","link de reunion","reunion","cita","booking"])) || cols.find(c => rows.slice(0,30).filter(r => /^https?:\/\/\S*(meetings|calendly|calendar|cal\.com|agenda|book)/i.test(String(r[c]||"").trim())).length >= 2) || "";
   if (kind==="ownerName") return cols.find(c => has(c, ["ejecutivo","vendedor","owner","responsable","kam","comercial","asesor"]) && !has(c, ["correo","email","mail","agenda","link"])) || "";
+  if (kind==="phone") return cols.find(c => has(c, ["celular","movil","whatsapp","mobile"]) && !has(c, ["ejecutivo","kam","vendedor","owner"])) || cols.find(c => has(c, ["telefono","phone","fono","tel."]) && !has(c, ["ejecutivo","kam","vendedor","owner"])) || "";
+  if (kind==="title") return cols.find(c => has(c, ["cargo","puesto","posicion","job title","title","titulo","ocupacion"]) && !has(c, ["ejecutivo","kam","vendedor","owner","responsable"])) || "";
   return "";
 }
 /* filas del Excel → registros con la misma forma que los de Zoho (para vista previa, simulación y prueba) */
@@ -4058,7 +4061,7 @@ function listRows(cad){
     const email = String(r[m.email]||"").trim().toLowerCase();
     if (!EMAIL_RE.test(email) || seen.has(email)) continue; seen.add(email);
     const name = String(r[m.name]||"").trim();
-    out.push({id:"xl:"+email, name: name || email, contact: name, email, account: String(r[m.company]||"").trim(), owner: String(r[m.ownerName]||"").trim(), ownerEmail: String(r[m.ownerEmail]||"").trim().toLowerCase(), meeting: /^https?:\/\//i.test(String(r[m.meeting]||"").trim()) ? String(r[m.meeting]).trim() : "", extra: r, anchor: now});
+    out.push({id:"xl:"+email, name: name || email, contact: name, email, account: String(r[m.company]||"").trim(), owner: String(r[m.ownerName]||"").trim(), ownerEmail: String(r[m.ownerEmail]||"").trim().toLowerCase(), meeting: /^https?:\/\//i.test(String(r[m.meeting]||"").trim()) ? String(r[m.meeting]).trim() : "", extra: r, anchor: now, phone: m.phone ? String(r[m.phone]||"").trim().slice(0,30) : "", title: m.title ? String(r[m.title]||"").trim().slice(0,100) : ""});
   }
   return out;
 }
@@ -4166,7 +4169,7 @@ function ExcelSource({cad, upd, mod, refresh}){
     try{
       const {cols, rows, truncated, all} = await readSheet(f);
       if (!rows.length) throw new Error("No encontré filas con datos en la primera hoja.");
-      const map = {email:guessCol(cols, rows, "email"), name:guessCol(cols, rows, "name"), company:guessCol(cols, rows, "company"), ownerEmail:guessCol(cols, rows, "ownerEmail"), ownerName:guessCol(cols, rows, "ownerName"), meeting:guessCol(cols, rows, "meeting")};
+      const map = {email:guessCol(cols, rows, "email"), name:guessCol(cols, rows, "name"), company:guessCol(cols, rows, "company"), ownerEmail:guessCol(cols, rows, "ownerEmail"), ownerName:guessCol(cols, rows, "ownerName"), meeting:guessCol(cols, rows, "meeting"), phone:guessCol(cols, rows, "phone"), title:guessCol(cols, rows, "title")};
       upd(c=>{ c.source = "list"; c.list = {file:f.name, at:new Date().toISOString(), columns:cols, map, rows}; c.settings.enrollMode = "once"; c.anchor = ENROLLED; c.anchorMeta = null; });
       setSt({state:"done", truncated, all}); refresh && refresh();
       if (!isProspect(cad)) importExcelToZoho(f.name, cols, rows, map);
@@ -4192,7 +4195,7 @@ function ExcelSource({cad, upd, mod, refresh}){
     ${L && html`<div>
       <h4 className="wz-sub">¿Qué hay en cada columna?</h4>
       <div className="xl-map">
-        ${[["email","Correo","Obligatorio"],["name","Nombre","Para el saludo"],["company","Empresa",""],["ownerName","Ejecutivo","Nombre de quien envía"],["ownerEmail","Correo del ejecutivo","Remitente por HubSpot"],["meeting","Link de agendamiento","Para el botón de agendar"]].map(([k,l,h])=>html`<label key=${k} className="xl-f"><span>${l}${h && html`<small> · ${h}</small>`}</span>
+        ${[["email","Correo","Obligatorio"],["name","Nombre","Para el saludo"],["company","Empresa",""],["ownerName","Ejecutivo","Nombre de quien envía"],["ownerEmail","Correo del ejecutivo","Remitente por HubSpot"],["meeting","Link de agendamiento","Para el botón de agendar"],["phone","Teléfono","Se guarda en Zoho/HubSpot"],["title","Cargo","Se guarda en Zoho/HubSpot"]].map(([k,l,h])=>html`<label key=${k} className="xl-f"><span>${l}${h && html`<small> · ${h}</small>`}</span>
           <${Combo} value=${L.map[k]||""} ariaLabel=${l} options=${colOpts} onChange=${v=>setMap(k, v)}/></label>`)}
       </div>
       <div className="xl-stats">
@@ -6073,7 +6076,7 @@ async function engineSync(cad, status, opt){
   if (!caps.mcp) throw {code:"capability_disabled"};
   const spec = {module:cad.module, criteria:cad.criteria, anchor:cad.anchor, anchorMeta:cad.anchorMeta||null, settings:cad.settings, hasTemplates:!!cad.hasTemplates,
     source: isList(cad) ? "list" : "zoho",
-    list: isList(cad) ? {file:(cad.list&&cad.list.file)||"", rows: listRows(cad).map(d=>({email:d.email, name:d.contact||"", company:d.account||"", ownerName:d.owner||"", ownerEmail:d.ownerEmail||"", meeting:d.meeting||"", extra:d.extra||{}}))} : null};
+    list: isList(cad) ? {file:(cad.list&&cad.list.file)||"", rows: listRows(cad).map(d=>({email:d.email, name:d.contact||"", company:d.account||"", ownerName:d.owner||"", ownerEmail:d.ownerEmail||"", meeting:d.meeting||"", extra:d.extra||{}, phone:d.phone||"", title:d.title||""}))} : null};
   const steps = cad.steps.map(s=>({day_offset:Number(s.day)||0, subject:String(s.subject||""), body:String(s.body||""), req:ownerReq(s.req||{}), files:(s.files||[]).map(f=>({id:f.id, name:f.name, size:f.size}))}));
   if (opt && opt.addNew && status==="active") spec.addNew = true;
   const by = await whoAmI();

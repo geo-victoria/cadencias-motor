@@ -538,7 +538,8 @@ function listBase(r: any) {
   const meet = String(r?.meeting ?? "").trim();
   return { first: parts[0] ?? "", last: parts.slice(1).join(" "), contact: nm || null, email: String(r?.email ?? "").trim().toLowerCase(),
     account: String(r?.company ?? "").trim() || null, owner: String(r?.ownerName ?? "").trim() || null,
-    ownerEmail: String(r?.ownerEmail ?? "").trim().toLowerCase() || null, meeting: /^https?:\/\//i.test(meet) ? meet : null, extra: r?.extra ?? {} };
+    ownerEmail: String(r?.ownerEmail ?? "").trim().toLowerCase() || null, meeting: /^https?:\/\//i.test(meet) ? meet : null, extra: r?.extra ?? {},
+    phone: String(r?.phone ?? "").trim().slice(0, 30) || null, title: String(r?.title ?? "").trim().slice(0, 100) || null };
 }
 // Prospección externa: crea en Zoho los prospectos que no existen, a nombre de quien creó la cadencia
 async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, biz: boolean, stats: any) {
@@ -562,6 +563,8 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
   // Si solo existe como prospecto «No Calificado» (lead antiguo cerrado), se crea un prospecto nuevo; si existe como contacto
   // o como prospecto en cualquier otro estado, no se duplica.
   const existing = new Map<string, { mod: string; owner: string }>();
+  const fill: { mod: string; id: string; data: any }[] = [];   // teléfono/cargo del Excel en registros que no los tienen
+  const rowBy = new Map<string, any>(rows.map((r: any) => [String(r.email).trim().toLowerCase(), listBase(r)]));
   const oldClosed = new Map<string, string[]>();
   const isClosed = (st: unknown) => /no\s*calificad|not qualified/i.test(String(st ?? ""));
   for (let i = 0; i < rows.length; i += 10) {
@@ -569,13 +572,31 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
     const crit = chunk.length === 1 ? `(Email:equals:${escZ(chunk[0])})` : "(" + chunk.map((e: string) => `(Email:equals:${escZ(e)})`).join("or") + ")";
     for (const mod of ["Leads", "Contacts"]) {
       try {
-        (await searchAll(conn, mod, crit, mod === "Leads" ? ["Email", "Owner", "Lead_Status"] : ["Email", "Owner"], 1)).forEach((x: any) => {
+        (await searchAll(conn, mod, crit, mod === "Leads" ? ["Email", "Owner", "Lead_Status", "Phone", "Mobile", "Designation"] : ["Email", "Owner", "Phone", "Mobile", "Cargo_del_contacto"], 1)).forEach((x: any) => {
           const e = String(x.Email ?? "").toLowerCase(); if (!e) return;
           if (mod === "Leads" && isClosed(x.Lead_Status)) { oldClosed.set(e, [...(oldClosed.get(e) ?? []), String(x.id)]); return; }
-          if (!existing.has(e)) existing.set(e, { mod, owner: String(x.Owner?.name ?? "") });
+          if (!existing.has(e)) {
+            existing.set(e, { mod, owner: String(x.Owner?.name ?? "") });
+            const b = rowBy.get(e); const d: any = {};
+            if (b?.phone && !x.Phone && !x.Mobile) d.Phone = b.phone;
+            if (b?.title && mod === "Leads" && !x.Designation) d.Designation = b.title;
+            if (b?.title && mod === "Contacts" && !x.Cargo_del_contacto) d.Cargo_del_contacto = b.title;
+            if (Object.keys(d).length) fill.push({ mod, id: String(x.id), data: d });
+          }
         });
       }
       catch (e) { if (/bloque/i.test((e as Error).message)) throw e; }
+    }
+  }
+  // completa teléfono/cargo vacíos en prospectos y contactos que ya existían (nunca pisa un dato que ya tengan)
+  stats.filled_phone_title = 0;
+  for (const mod of ["Leads", "Contacts"]) {
+    const part = fill.filter((f) => f.mod === mod);
+    for (let i = 0; i < part.length; i += 100) {
+      try {
+        const res = await zoho(conn, `/${mod}`, { method: "PUT", body: JSON.stringify({ data: part.slice(i, i + 100).map((f) => ({ id: f.id, ...f.data })), trigger: [] }) });
+        stats.filled_phone_title += (res.data ?? []).filter((x: any) => x.status === "success").length;
+      } catch (e) { if (/bloque/i.test((e as Error).message)) throw e; }
     }
   }
   const toCreate = rows.filter((r: any) => !existing.has(String(r.email).trim().toLowerCase()));
@@ -589,6 +610,8 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
           + (oldClosed.has(b.email) ? ` · Prospecto anterior «No Calificado»: ${oldClosed.get(b.email)!.join(", ")}` : "")).slice(0, 500) };
       if (b.first && b.last) rec.First_Name = b.first.slice(0, 40);
       if (b.account) rec.Company = b.account.slice(0, 100);
+      if (b.phone) rec.Phone = b.phone;
+      if (b.title) { rec.Designation = b.title; rec.Description = `${rec.Description} · Cargo: ${b.title}`.slice(0, 500); }
       const t = tldTerr(b.email); if (t) rec.Territorio = t;
       if (leadSource) rec.Lead_Source = leadSource;
       if (ownerId) rec.Owner = { id: ownerId };
@@ -606,7 +629,7 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
   const out = rows.map((r: any) => {
     const b = listBase(r); const id = created.get(b.email); const ex = existing.get(b.email);
     const record = { id: id ?? `xl:${b.email}`, name: b.contact ?? b.email, first: b.first, last: b.last, contact: b.contact, email: b.email, account: b.account,
-      owner: ownerName, ownerEmail: creatorEmail, stage: "1. No contactado", meeting: b.meeting, extra: b.extra, prospect: true };
+      owner: ownerName, ownerEmail: creatorEmail, stage: "1. No contactado", meeting: b.meeting, extra: b.extra, phone: b.phone, title: b.title, prospect: true };
     return {
       cadence_id: cad.id, deal_id: id ?? `xl:${b.email}`, deal_name: b.contact ?? b.email, account_name: b.account ?? null, stage: id ? "1. No contactado" : null,
       contact_name: b.contact ?? null, contact_first_name: b.first ?? null, contact_email: b.email, owner_name: ownerName, owner_email: creatorEmail,
@@ -1008,6 +1031,7 @@ async function hsContact(email: string, rec: any, settings: any, exec?: { name: 
   if (settings.hsMissing === "skip") return { skip: "No existe en HubSpot (la cadencia excluye a estos contactos)" };
   const props: any = { email };
   if (rec.first) props.firstname = rec.first; if (rec.last) props.lastname = rec.last; if (rec.account) props.company = rec.account;
+  if (rec.phone) props.phone = String(rec.phone).slice(0, 30); if (rec.title) props.jobtitle = String(rec.title).slice(0, 100);
   if (exec?.email) { props.nombre_ejecutivo = exec.name; props.correo_ejecutivo = exec.email; }
   const n = await hsApi("/crm/v3/objects/contacts", { method: "POST", body: JSON.stringify({ properties: props }) });
   return { id: String(n.id) };
