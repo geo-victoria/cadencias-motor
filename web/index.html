@@ -6985,7 +6985,9 @@ function AgendaCard({data}){
 /* ---------------- Quién ve qué: cada persona ve sus cadencias (el administrador ve todas) + ejemplo ---------------- */
 const sameMail = (a, b) => !!a && !!b && normMail(a) === normMail(b);
 /* Solo lectura (readonly_emails): ve todas las cadencias, pero las de otras personas no las puede editar, borrar, activar ni aprobar */
-const isReadOnlyFor = c => { const w = window.__GV_WEB || {}; return !!w.readonly && !!c && !c.demo && !sameMail(c.createdBy, w.email); };
+/* Excepción: si es aprobadora delegada de quien creó la cadencia (app_config approvers), puede revisarla, aplicar sugerencias y aprobarla */
+const isReadOnlyFor = c => { const w = window.__GV_WEB || {}; if (!w.readonly || !c || c.demo || sameMail(c.createdBy, w.email)) return false;
+  const ap = Array.isArray(w.approverOf) ? w.approverOf : []; return !ap.some(x=>sameMail(x, c.createdBy)); };
 function useMe(){
   const [me, setMe] = useState({email:null, owner:false, ready:false});
   useEffect(()=>{ let alive = true, n = 0;
@@ -7405,7 +7407,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(html`<${App}/>`);
     if (!name){ $("#gv-login").hidden = true; name = await askName(); }
     await sb.from("app_users").upsert({ id: session.user.id, email, name, last_seen: now() });
     ME = { id: session.user.id, email, name, owner: !!me.owner, viewer: !!me.viewer, approverOf: Array.isArray(me.approverOf) ? me.approverOf : [] };
-    window.__GV_WEB = { email, name, owner: ME.owner, viewer: ME.viewer || !!me.readonly, readonly: !!me.readonly, comms: !!me.commsEditor || !!ME.owner, ai: !!me.ai, logout: async () => { await sb.auth.signOut(); location.reload(); } };
+    window.__GV_WEB = { email, name, owner: ME.owner, viewer: ME.viewer || !!me.readonly, readonly: !!me.readonly, approverOf: Array.isArray(me.approverOf) ? me.approverOf : [], comms: !!me.commsEditor || !!ME.owner, ai: !!me.ai, logout: async () => { await sb.auth.signOut(); location.reload(); } };
     window.claude = { use: async n => { const ns = { db: dbNs, mcp, sample, user, downloads }[n]; if (!ns) throw { code: "capability_disabled" }; return ns; } };
     sb.channel("app_docs").on("postgres_changes", { event: "*", schema: "public", table: "app_docs" }, p => {
       const parent = (p.new && p.new.parent) || (p.old && p.old.parent); if (parent) refresh(parent); else Object.keys(subs).forEach(refresh);
