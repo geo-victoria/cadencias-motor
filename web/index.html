@@ -2516,7 +2516,9 @@ function App(){
   useEffect(()=>{ loadProfiles().then(()=>setProfTick(t=>t+1)); },[]);
   useEffect(()=>{ if (caps.db) loadTallerGuide(); },[]);
   const me = useMe();
-  const visCads = useMemo(()=> (me.owner || me.viewer) ? cads : cads.filter(c => c.demo || (me.email && sameMail(c.createdBy, me.email))), [cads, me]);
+  /* Sin rol de visor: ve las suyas y las de las personas que aprueba (su equipo, app_config approvers) */
+  const visCads = useMemo(()=>{ if (me.owner || me.viewer) return cads; const team = (window.__GV_WEB && Array.isArray(window.__GV_WEB.approverOf)) ? window.__GV_WEB.approverOf : [];
+    return cads.filter(c => c.demo || (me.email && sameMail(c.createdBy, me.email)) || team.some(x=>sameMail(x, c.createdBy))); }, [cads, me]);
   const [loaded, setLoaded] = useState(false);
   const [dbErr, setDbErr] = useState(null);
   const [sends, setSends] = useState([]);
@@ -2676,7 +2678,8 @@ function Approvals({reqs, cads, env, onOpen, onSave}){
       const reach = await checkReach(); if (on) setMine(reach ? list.map(normMail) : []); })();
     return ()=>{ on=false; }; },[env.ready, engineOk]);
   const canAll = engineOk===true, canSome = !canAll && !!mine && mine.length>0;
-  const pend = (reqs||[]).filter(r=>r.status==="pending" && (canAll || (canSome && mine.includes(normMail(r.by))))).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  const creatorOf = r => { const c = (cads||[]).find(x=>x.id===r.cadId || x.id===r.id); return c ? normMail(c.createdBy||"") : ""; };
+  const pend = (reqs||[]).filter(r=>r.status==="pending" && (canAll || (canSome && (mine.includes(normMail(r.by)) || mine.includes(creatorOf(r)))))).sort((a,b)=>String(a.at).localeCompare(String(b.at)));
   const names = useNames(pend.map(r=>r.by));
   const [busy, setBusy] = useState(null);
   const [peek, setPeek] = useState(null);
