@@ -1240,6 +1240,30 @@ a.btn{text-decoration:none}
 .card:has(> span[hidden]:only-child),.card:has(> div > span[hidden]:only-child){display:none}
 .src-seg button{white-space:nowrap}
 .choice:has(.cb-pop),.card:has(.cb-pop),.row-choice:has(.cb-pop){position:relative;z-index:60}
+
+.calg{border:1px solid var(--border);border-radius:var(--r-md,12px);overflow:hidden;background:var(--surface)}
+.calg-h,.calg-r{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) 120px}
+.calg-h div{padding:8px;font-size:12px;font-weight:700;color:var(--fg-3);text-transform:uppercase;border-bottom:1px solid var(--border);background:var(--bg-muted,var(--bg-sunken))}
+.calg-d{min-height:104px;padding:6px;border-right:1px solid var(--border);border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:3px;min-width:0}
+.calg-d.out{background:var(--bg-sunken);opacity:.6}
+.calg-d.today .calg-n{background:var(--blue);color:#fff;border-radius:999px;padding:0 7px}
+.calg-n{font-size:12px;font-weight:700;color:var(--fg-2);align-self:flex-start}
+.calg-i{display:block;width:100%;text-align:left;border:0;border-left:3px solid var(--blue);background:var(--bg-sunken);border-radius:4px;padding:2px 5px;font-size:11.5px;line-height:1.3;color:var(--fg-1);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.calg-i:hover{background:var(--blue-50)}
+.calg-i.cx{text-decoration:line-through;opacity:.6}
+.calg-m{color:var(--fg-3)}
+.calg-w{padding:8px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:2px;font-size:12px;background:var(--bg-sunken)}
+.calg-w b{font-size:16px}
+.calg-w.bad{background:#fdecea;color:#b3261e}
+.calg-w small{line-height:1.3}
+@media (max-width:900px){.calg-h,.calg-r{grid-template-columns:repeat(7,minmax(0,1fr))}.calg-h div:last-child,.calg-w{display:none}.calg-i{font-size:10px}}
+.tal-g{display:grid;grid-template-columns:minmax(220px,320px) 1fr;gap:14px}
+.tal-l{display:flex;flex-direction:column;gap:6px;max-height:70vh;overflow:auto}
+.tal-it{text-align:left;border:1px solid var(--border);background:var(--surface);border-radius:10px;padding:9px 11px;cursor:pointer;display:flex;flex-direction:column;gap:2px;color:var(--fg-1)}
+.tal-it small{color:var(--fg-3)} .tal-it span{font-size:12.5px;color:var(--fg-2)}
+.tal-it.on,.tal-it:hover{border-color:var(--blue);background:var(--blue-50)}
+.tal-prev{border:1px solid var(--border);border-radius:10px;padding:18px;background:#fff;color:#23496d;max-height:70vh;overflow:auto}
+@media (max-width:760px){.tal-g{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -1277,6 +1301,8 @@ const ZOHO = "Zoho CRM";
 /* ---------------- Iconos (Lucide, trazo 1.75) ---------------- */
 const P = {
   clock:'<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  cal:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  book:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5V21h16"/>',
   cmd:'<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>',
   pulse:'<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
   arrow:'<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
@@ -1662,12 +1688,23 @@ function normCond(x, mod){
 }
 /* condiciones para enviar un correo (desde el 2): no respondió, apertura del anterior, sigue en la etapa/filtros y campos extra */
 
-/* Fecha y hora fija de un correo (hora de Ciudad de México, sin horario de verano: UTC-6) */
+/* Fecha y hora fija de un correo: hora local de la zona horaria de la cadencia (por defecto CDMX) */
 const SENDAT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-const sendAtMs = v => SENDAT_RE.test(String(v||"")) ? Date.parse(v+":00-06:00") : NaN;
-function fmtSendAt(v){ const t = sendAtMs(v); if (isNaN(t)) return ""; return new Intl.DateTimeFormat("es-MX",{timeZone:"America/Mexico_City", weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"}).format(new Date(t)); }
-function fmtSendAtShort(v){ const t = sendAtMs(v); if (isNaN(t)) return ""; const d = new Intl.DateTimeFormat("es-MX",{timeZone:"America/Mexico_City", day:"numeric", month:"short"}).format(new Date(t)).replace(".",""); const h = new Intl.DateTimeFormat("es-MX",{timeZone:"America/Mexico_City", hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).format(new Date(t)); return d+" · "+h; }
-function todayMX(){ return new Intl.DateTimeFormat("es-MX",{timeZone:"America/Mexico_City", weekday:"long", day:"numeric", month:"long", year:"numeric", hour:"2-digit", minute:"2-digit"}).format(new Date()); }
+const MX_DEFAULT_TZ = "America/Mexico_City";
+const TZ_BY_COUNTRY = {"Alemania":"Europe/Berlin","Argentina":"America/Argentina/Buenos_Aires","Bolivia":"America/La_Paz","Brasil":"America/Sao_Paulo","Chile":"America/Santiago","Colombia":"America/Bogota","Costa Rica":"America/Costa_Rica","Ecuador":"America/Guayaquil","El Salvador":"America/El_Salvador","España":"Europe/Madrid","Estados Unidos":"America/New_York","Guatemala":"America/Guatemala","Honduras":"America/Tegucigalpa","México":"America/Mexico_City","Nicaragua":"America/Managua","Panamá":"America/Panama","Paraguay":"America/Asuncion","Perú":"America/Lima","Puerto Rico":"America/Puerto_Rico","República Dominicana":"America/Santo_Domingo","Uruguay":"America/Montevideo","Venezuela":"America/Caracas"};
+const TZ_OPTS = [["America/Mexico_City","México (CDMX)"],["America/Bogota","Colombia"],["America/Lima","Perú"],["America/Guayaquil","Ecuador"],["America/Santiago","Chile"],["America/Argentina/Buenos_Aires","Argentina"],["America/Sao_Paulo","Brasil"],["America/Guatemala","Guatemala"],["America/Costa_Rica","Costa Rica"],["America/Panama","Panamá"],["America/Santo_Domingo","Rep. Dominicana"],["America/Montevideo","Uruguay"],["America/Asuncion","Paraguay"],["America/La_Paz","Bolivia"],["America/Caracas","Venezuela"],["America/New_York","Estados Unidos (Este)"],["Europe/Madrid","España"]];
+const tzLabel = tz => { const o = TZ_OPTS.find(x=>x[0]===tz) || Object.entries(TZ_BY_COUNTRY).map(([c,z])=>[z,c]).find(x=>x[0]===tz); return o ? (tz===MX_DEFAULT_TZ ? "CDMX" : o[1]) : tz; };
+const tzWord = tz => "hora " + tzLabel(tz||MX_DEFAULT_TZ);
+const cadTz = c => (c && c.settings && c.settings.tz) || MX_DEFAULT_TZ;
+function tzOffsetMs(t, tz){ try{ const p = Object.fromEntries(new Intl.DateTimeFormat("en-US",{timeZone:tz, hourCycle:"h23", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit"}).formatToParts(new Date(t)).map(x=>[x.type,x.value]));
+  return Date.UTC(+p.year, +p.month-1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(t/1000)*1000; }catch(e){ return -6*3600000; } }
+function zonedMs(v, tz){ const g = Date.parse(v+":00Z"); if (isNaN(g)) return NaN; let t = g - tzOffsetMs(g, tz); t = g - tzOffsetMs(t, tz); return t; }
+function myTz(){ const me = window.__GV_WEB && window.__GV_WEB.email; const c = me ? terrList(profOf(me))[0] : null; if (c && TZ_BY_COUNTRY[c]) return TZ_BY_COUNTRY[c];
+  try{ const z = Intl.DateTimeFormat().resolvedOptions().timeZone; if (TZ_OPTS.some(x=>x[0]===z)) return z; }catch(e){} return MX_DEFAULT_TZ; }
+const sendAtMs = (v, tz) => SENDAT_RE.test(String(v||"")) ? zonedMs(String(v), tz||MX_DEFAULT_TZ) : NaN;
+function fmtSendAt(v, tz){ const t = sendAtMs(v, tz); if (isNaN(t)) return ""; return new Intl.DateTimeFormat("es-MX",{timeZone:tz||MX_DEFAULT_TZ, weekday:"short", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit"}).format(new Date(t)); }
+function fmtSendAtShort(v, tz){ const t = sendAtMs(v, tz); if (isNaN(t)) return ""; const d = new Intl.DateTimeFormat("es-MX",{timeZone:tz||MX_DEFAULT_TZ, day:"numeric", month:"short"}).format(new Date(t)).replace(".",""); const h = new Intl.DateTimeFormat("es-MX",{timeZone:tz||MX_DEFAULT_TZ, hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).format(new Date(t)); return d+" · "+h; }
+function todayMX(tz){ return new Intl.DateTimeFormat("es-MX",{timeZone:tz||MX_DEFAULT_TZ, weekday:"long", day:"numeric", month:"long", year:"numeric", hour:"2-digit", minute:"2-digit"}).format(new Date()); }
 function defaultSendAt(){ // próximo día hábil a las 10:00 CDMX
   const p = new Intl.DateTimeFormat("en-CA",{timeZone:"America/Mexico_City", year:"numeric", month:"2-digit", day:"2-digit"}).format(new Date());
   let t = Date.parse(p+"T10:00:00-06:00") + 86400000;
@@ -1813,13 +1850,13 @@ Reglas para escribir correos:
 - Si el usuario pide formato (un botón, un enlace con texto, negritas, colores, una imagen por URL) o el correo actual ya está en HTML, escribe el cuerpo COMPLETO en HTML simple apto para correo, sin <html>, <head> ni <style>: párrafos <p style="margin:0 0 14px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#333">, enlaces <a href="URL" style="color:#1d5d90">texto</a> y negritas <b>. Un botón se hace así: <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 16px"><tr><td style="background:#1d5d90;border-radius:8px"><a href="URL" style="display:inline-block;padding:12px 22px;color:#ffffff;font-weight:bold;font-size:14px;text-decoration:none;font-family:Arial,Helvetica,sans-serif">Texto del botón</a></td></tr></table>. Usa la URL exacta que dio el usuario o que ya está en el correo. Mantén los campos de combinación y la firma ${SIG} en un párrafo propio al final. Nunca digas que no se puede hacer un botón: sí se puede.
 - El formato nunca es un impedimento: si un cambio que pide el usuario no se puede hacer en texto plano, pasa tú mismo ese correo a HTML y haz el cambio, sin pedir permiso y sin mencionarlo como limitación. No uses "note" para decir que algo no se puede; "note" es solo para adjuntos o datos que falten (por ejemplo, una URL que el usuario no dio).
 - Personaliza solo con los campos de combinación de Zoho del módulo elegido, escritos EXACTAMENTE como aparecen en la lista. Nunca inventes otros.
-- Fecha y hora fija: si el usuario pide que un correo salga en un día y hora concretos (por ejemplo, «el lunes a las 10 am»), pon "sendAt" en ese correo con formato "AAAA-MM-DDTHH:MM" en hora de Ciudad de México. Hoy es ${todayMX()} (hora de Ciudad de México): calcula la fecha a partir de ahí; «el lunes» es el próximo lunes. Si no lo pide, "sendAt": null y se usa "day" como siempre.
+- Fecha y hora fija: si el usuario pide que un correo salga en un día y hora concretos (por ejemplo, «el lunes a las 10 am»), pon "sendAt" en ese correo con formato "AAAA-MM-DDTHH:MM" en ${tzWord(myTz())} (zona horaria de quien arma la cadencia). Hoy es ${todayMX(myTz())} (${tzWord(myTz())}): calcula la fecha a partir de ahí; «el lunes» es el próximo lunes. Si no lo pide, "sendAt": null y se usa "day" como siempre.
 - Saluda con el campo de nombre del módulo y termina SIEMPRE con la firma ${SIG} sola en la última línea. No escribas el nombre del ejecutivo a mano.
 - ${SIG} es la firma estándar de GeoVictoria que agrega la herramienta en HTML (isotipo, nombre de quien envía, «GeoVictoria», su correo y www.geovictoria.com). Es igual para todos y NO viene ni se configura en Zoho: nunca menciones la firma de Zoho ni pidas configurarla. Si piden agregar un dato cerca de la firma (teléfono, cargo, enlace a agenda), ponlo en una línea justo antes de ${SIG}, sin dejar notas al respecto.
 - Si el usuario pide un ajuste puntual sobre el texto actual (un botón, un enlace, una frase, el asunto), cambia SOLO eso y conserva todo lo demás palabra por palabra, en el mismo idioma del correo.
 - Si el usuario entrega el texto de un correo, respétalo tal cual: solo agrega el saludo con el nombre y la firma si faltan, y corrige errores evidentes de puntuación.
 - Si tienes que redactar: máximo 110 palabras, español neutro latinoamericano, tono cercano y directo, una sola pregunta o llamado a la acción, sin emojis ni frases de relleno.
-- Si el correo requiere adjuntar algo, descríbelo en "note" (máximo 3 MB en Zoho).`;
+- Si el correo requiere adjuntar algo, descríbelo en "note" (máximo 3 MB en Zoho).`+tallerNote();
 }
 function moduleCatalog(){
   return Object.values(MODULES).map(m=>({
@@ -1907,7 +1944,7 @@ Devuelve SOLO JSON: {"edits": [{"find": string, "replace": string}], "subject": 
 - Firma: \${userSignature} es la firma estándar de GeoVictoria (isotipo, nombre de quien envía, «GeoVictoria», su correo y www.geovictoria.com), la agrega la herramienta y es igual para todos; no viene de Zoho. Si el HTML no tiene \${userSignature} y piden la firma, ponlo justo después de la despedida (por ejemplo «Un abrazo,»), dentro del mismo bloque, y quita cualquier firma escrita a mano. Nunca menciones la firma de Zoho.
 - Campos de combinación permitidos: ${fields}. Si ves marcadores de otro sistema (como {{Empresa}}, {{Nombre}}, [Nombre] o *|FNAME|*), cámbialos por el campo equivalente de esta lista.${isList(cad) && cad.list && cad.list.map && cad.list.map.meeting ? `
 - Agenda: cada persona tiene el link de agenda de su ejecutivo en ${MEET_TOK}. Si piden que un botón lleve a la agenda o a agendar, cambia su href (también los «mailto:» y las copias del botón para Outlook, como v:roundrect href) por ${MEET_TOK}. Si piden un botón nuevo, créalo antes de la firma. Nunca inventes un link.` : ""}
-- Fecha y hora fija: si piden que salga un día y hora concretos, pon "sendAt" con formato "AAAA-MM-DDTHH:MM" en hora de Ciudad de México (hoy es ${todayMX()}); si no, null.
+- Fecha y hora fija: si piden que salga un día y hora concretos, pon "sendAt" con formato "AAAA-MM-DDTHH:MM" en ${tzWord(cadTz(cad))} (hoy es ${todayMX(cadTz(cad))}); si no, null.
 - "note": en una frase, qué cambiaste.
 Asunto actual: ${JSON.stringify(s.subject||"")}
 HTML actual del correo:
@@ -2163,7 +2200,7 @@ function simulate(cad, deal){
   if (!steps.length) return {kind:"nosteps"};
   const first = steps[0];
   const grace = Number(cad.settings.graceDays)||0;
-  const schedule = steps.map((s,i)=>({i, date: s.req && s.req.sendAt && !isNaN(sendAtMs(s.req.sendAt)) ? sendAtMs(s.req.sendAt) : addDaysMode(a, s.day, biz), day:s.day}));
+  const schedule = steps.map((s,i)=>({i, date: s.req && s.req.sendAt && !isNaN(sendAtMs(s.req.sendAt, cadTz(cad))) ? sendAtMs(s.req.sendAt, cadTz(cad)) : addDaysMode(a, s.day, biz), day:s.day}));
   if (since > first.day + grace) {
     return {kind:"late", since, firstDate:schedule[0].date, schedule};
   }
@@ -2313,7 +2350,7 @@ function ShareView({cad, env, loaded, onBack, onEdit, pub}){
             return html`<li key=${s.id} className=${"fl-i"+(open===i?" on":"")}>
               <span className="fl-dot">${i+1}</span>
               <div className="grow"><button className="fl-btn" onClick=${()=>setOpen(open===i?-1:i)} aria-expanded=${open===i}>
-                <span className="fl-when">${s.req && s.req.sendAt ? "El "+fmtSendAt(s.req.sendAt)+" (hora CDMX)" : i===0 ? (s.day===0 ? "El mismo día" : `${s.day} ${dayWord(s.day,biz)} después`) : `${gap} ${dayWord(gap,biz)} después del correo ${i}`}</span>
+                <span className="fl-when">${s.req && s.req.sendAt ? "El "+fmtSendAt(s.req.sendAt, cadTz(cad))+" ("+tzWord(cadTz(cad))+")" : i===0 ? (s.day===0 ? "El mismo día" : `${s.day} ${dayWord(s.day,biz)} después`) : `${gap} ${dayWord(gap,biz)} después del correo ${i}`}</span>
                 <b>${s.subject ? renderVars(s.subject, ctx) : "(sin asunto)"}</b>
                 <span className="muted">${cond==="siempre" ? "Se envía siempre." : "Se envía " + cond + "."}</span></button>
                 ${open===i && html`<div className="mailcard share-mail">
@@ -2335,7 +2372,7 @@ function ShareView({cad, env, loaded, onBack, onEdit, pub}){
         <div className="share-grid">
           <div><span className="muted">Canal</span><b>${chan}</b></div>
           <div><span className="muted">Remitente</span><b>${senderText(cad, null)}</b></div>
-          <div><span className="muted">Horario de envío</span><b>${cad.settings.window || "L–V · 9:00 a 18:00 (hora CDMX)"}</b></div>
+          <div><span className="muted">Horario de envío</span><b>${"L–V · 9:00 a 18:00 ("+tzWord(cadTz(cad))+")"}</b></div>
           <div><span className="muted">Firma</span><b>Firma estándar de GeoVictoria</b></div>
         </div>
       </section>
@@ -2477,6 +2514,7 @@ function App(){
   useEffect(()=>{ ALL_CADS = cads; },[cads]);
   const [, setProfTick] = useState(0);
   useEffect(()=>{ loadProfiles().then(()=>setProfTick(t=>t+1)); },[]);
+  useEffect(()=>{ if (caps.db) loadTallerGuide(); },[]);
   const me = useMe();
   const visCads = useMemo(()=> (me.owner || me.viewer) ? cads : cads.filter(c => c.demo || (me.email && sameMail(c.createdBy, me.email))), [cads, me]);
   const [loaded, setLoaded] = useState(false);
@@ -2556,13 +2594,15 @@ function App(){
     <aside className="side">
       <div className="brand"><span dangerouslySetInnerHTML=${{__html:ISO}}></span><div><b>Cadencias</b><small>Seguimiento comercial</small></div></div>
       <button className=${"side-help"+(view.name==="help"?" on":"")} onClick=${()=>nav("help")} aria-current=${view.name==="help"?"page":null}><span className="sh-ic"><${I} n="info"/></span><span><b>Cómo usar</b><small>Guía en 5 minutos</small></span></button>
-      <button className=${"nav "+(!["results","setup","help","outbox","contact","alerts","control","next","kpi"].includes(view.name)?"on":"")} onClick=${()=>nav("list")}><${I} n="mail"/>Cadencias${reqs.filter(r=>r.status==="pending").length>0 && html`<span className="nbadge" title="Solicitudes de activación pendientes">${reqs.filter(r=>r.status==="pending").length}</span>`}</button>
+      <button className=${"nav "+(!["results","setup","help","outbox","contact","alerts","control","next","kpi","calendar","taller"].includes(view.name)?"on":"")} onClick=${()=>nav("list")}><${I} n="mail"/>Cadencias${reqs.filter(r=>r.status==="pending").length>0 && html`<span className="nbadge" title="Solicitudes de activación pendientes">${reqs.filter(r=>r.status==="pending").length}</span>`}</button>
       <button className=${"nav "+(view.name==="results"?"on":"")} onClick=${()=>nav("results")}><${I} n="chart"/>Resultados</button>
       <button className=${"nav "+(view.name==="contact"?"on":"")} onClick=${()=>nav("contact")}><${I} n="search"/>Buscar contacto</button>
       <button className=${"nav "+(view.name==="next"?"on":"")} onClick=${()=>nav("next")}><${I} n="target"/>Siguientes pasos</button>
       <button className=${"nav "+(view.name==="alerts"?"on":"")} onClick=${()=>nav("alerts")}><${I} n="alert"/>Alertas</button>
       <button className=${"nav "+(view.name==="kpi"?"on":"")} onClick=${()=>nav("kpi")}><${I} n="target"/>KPI de prospección</button>
       ${me.owner && html`<button className=${"nav "+(view.name==="control"?"on":"")} onClick=${()=>nav("control")}><${I} n="chart"/>Control de envíos</button>`}
+      <button className=${"nav "+(view.name==="calendar"?"on":"")} onClick=${()=>nav("calendar")}><${I} n="cal"/>Calendario de comunicados</button>
+      <button className=${"nav "+(view.name==="taller"?"on":"")} onClick=${()=>nav("taller")}><${I} n="book"/>Taller de correos</button>
       <button className=${"nav "+(view.name==="outbox"?"on":"")} onClick=${()=>nav("outbox")}><${I} n="send"/>Mi bandeja de salida</button>
       <button className=${"nav "+(view.name==="setup"?"on":"")} onClick=${()=>nav("setup")}><${I} n="sliders"/>Configuración</button>
       <${LangSwitch}/>
@@ -2584,6 +2624,8 @@ function App(){
       ${view.name==="next" && html`<${NextSteps} me=${me}/>`}
       ${view.name==="kpi" && html`<${KpiView} me=${me} cads=${visCads} onSave=${saveCad}/>`}
       ${view.name==="alerts" && html`<${AlertsView} cads=${visCads} onOpen=${c=>setView({name:"edit", cad:c, isNew:false, startAt:999})}/>`}
+      ${view.name==="calendar" && html`<${CalendarView} onOpenCad=${id=>{ const c = visCads.find(x=>x.id===id); if (c) setView({name:"edit", cad:c, isNew:false, startAt:999}); else pushToast("No tienes acceso a esa cadencia."); }}/>`}
+      ${view.name==="taller" && html`<${TallerView}/>`}
       ${view.name==="help" && html`<${HowTo} onStart=${()=>{ setView({name:"list"}); setTimeout(()=>{ const t=document.querySelector(".prompt textarea"); t && t.focus(); }, 80); }}/>`}
 
     </div></main>
@@ -2700,7 +2742,7 @@ function ckDates(text){
 }
 function ckAddDays(d, n, biz){ const x = new Date(d); if (!biz){ x.setDate(x.getDate()+n); return x; } let k = 0; while (k < n){ x.setDate(x.getDate()+1); if (x.getDay()!==0 && x.getDay()!==6) k++; } return x; }
 function ckSendDate(cad, s){
-  if (s.req && s.req.sendAt){ const t = sendAtMs(s.req.sendAt); if (!isNaN(t)) return {d:new Date(t), exact:true}; }
+  if (s.req && s.req.sendAt){ const t = sendAtMs(s.req.sendAt, cadTz(cad)); if (!isNaN(t)) return {d:new Date(t), exact:true}; }
   if (isList(cad) || (cad.settings.enrollMode==="once" && cad.anchor===ENROLLED)) return {d: ckAddDays(new Date(), Number(s.day)||0, isBiz(cad)), exact:false};
   return null;
 }
@@ -2813,7 +2855,7 @@ async function runCadenceCheck(cad, rows){
 }
 async function runCadenceAI(cad){
   if (!caps.sample) return null;
-  const steps = (cad.steps||[]).map((s,i) => ({correo:i+1, cuando: s.req && s.req.sendAt ? "fecha fija "+s.req.sendAt+" (hora CDMX)" : "día "+s.day+(isBiz(cad)?" hábil":"")+" desde que entra", asunto: s.subject||"", texto: ckTxt(s.body).replace(/\s+/g," ").slice(0,2500)}));
+  const steps = (cad.steps||[]).map((s,i) => ({correo:i+1, cuando: s.req && s.req.sendAt ? "fecha fija "+s.req.sendAt+" ("+tzWord(cadTz(cad))+")" : "día "+s.day+(isBiz(cad)?" hábil":"")+" desde que entra", asunto: s.subject||"", texto: ckTxt(s.body).replace(/\s+/g," ").slice(0,2500)}));
   try {
     const out = await caps.sample.json([{role:"user", content:`Eres el revisor de calidad de las cadencias de correo de GeoVictoria (software de control de asistencia, LATAM). Quien lee tu revisión es un VENDEDOR, no un experto: escribe en español simple, frases cortas, sin términos técnicos ni palabras como «registro», «voseo», «variable» o «coherente». Hoy es ${new Date().toISOString().slice(0,10)}.
 Señala SOLO problemas concretos que valga la pena corregir antes de enviar a clientes reales:
@@ -2909,6 +2951,7 @@ function tlText(e){
   if (e.kind==="activate") return e.what==="update" ? "aplicó cambios al envío real" : "activó el envío real";
   if (e.kind==="pause") return "pausó el envío real";
   if (e.kind==="cancel") return "canceló su solicitud";
+  if (e.kind==="limit") return "justificó enviar sobre el límite semanal del calendario";
   if (e.kind==="exclude") return `sacó ${e.n} ${e.n===1 ? "correo" : "correos"} de la cadencia`;
   return e.kind || "";
 }
@@ -3016,7 +3059,7 @@ function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide, onApply, onExc
   const origin = list ? (isProspect(c) ? "Prospección externa (Excel)" : "Excel") : "Zoho CRM · " + mod.label;
   const kind = list ? "Lista fija (las personas del archivo)" : c.settings.enrollMode==="once" ? "Lista fija: solo quienes cumplan al activar" : "Seguida: cada hora entran quienes empiecen a cumplir";
   const verb = r.type==="pause" ? "Pausar" : r.type==="update" ? "Aplicar cambios a" : r.type==="add" ? "Agregar contactos a" : "Activar";
-  const when = s => s.req && s.req.sendAt ? fmtSendAt(s.req.sendAt)+" (CDMX)" : s.day===0 ? "Al activar" : `Día ${s.day} · ${s.day} ${dayWord(s.day,biz)} después`;
+  const when = s => s.req && s.req.sendAt ? fmtSendAt(s.req.sendAt, cadTz(c))+" ("+tzLabel(cadTz(c))+")" : s.day===0 ? "Al activar" : `Día ${s.day} · ${s.day} ${dayWord(s.day,biz)} después`;
   return html`<div className="modal-bg" onClick=${()=>{ if (!busy) onClose(); }}><div className="card modal xl apk" onClick=${e=>e.stopPropagation()}>
     <div className="row" style=${{alignItems:"flex-start",gap:10}}>
       <div className="grow"><span className="eyebrow">${verb}</span><h3 style=${{fontSize:20,margin:"2px 0 0"}}>${c.name}</h3></div>
@@ -3028,7 +3071,7 @@ function ApprovalPeek({r, c, by, busy, onClose, onOpen, onDecide, onApply, onExc
     ${edited && html`<div className="alert warn" style=${{marginTop:10}}><${I} n="alert"/><div>La cadencia cambió después de la solicitud. Lo que ves aquí es la versión actual.</div></div>`}
     ${terr && html`<div className="alert bad" style=${{marginTop:10}}><${I} n="alert"/><div><b>Fuera de territorio.</b> ${terr.msg}</div></div>`}
     <div className="apk-grid">
-      <div><span>Cuándo sale</span><b>${r.type==="pause" ? "Se detiene al aprobar" : inSendWindow() ? "Correo 1 en los próximos minutos" : "Correo 1 en el siguiente horario hábil"}</b><small>L–V 9:00 a 18:00 (hora CDMX)</small></div>
+      <div><span>Cuándo sale</span><b>${r.type==="pause" ? "Se detiene al aprobar" : inSendWindow(cadTz(c)) ? "Correo 1 en los próximos minutos" : "Correo 1 en el siguiente horario hábil"}</b><small>L–V 9:00 a 18:00 (${tzWord(cadTz(c))})</small></div>
       <div><span>Tipo</span><b>${kind}</b></div>
       <div><span>De dónde salen las personas</span><b>${origin}</b>${list && html`<small>${(c.list && c.list.file) || ""}</small>`}</div>
       <div><span>Hoy entrarían</span><b>${r.n ? r.n.toLocaleString("es")+" "+plural(r.n,"persona","personas") : "—"}</b>${r.n ? html`<small>Hasta ${(r.n*steps.length).toLocaleString("es")} correos si nadie responde</small>` : ""}</div>
@@ -3522,6 +3565,304 @@ function CadResultsTop({cad, onSeeResults, L0}){
   </section>`;
 }
 const isGenericName = n => { n = String(n||"").trim(); return n.length < 8 || /^(nueva cadencia( en blanco)?|cadencia( \d+)?|sin nombre|prueba|test|mi cadencia.*|.*\(copia\))$/i.test(n); };
+/* ---------------- Calendario de comunicados y Taller de correos ---------------- */
+const CAL_COUNTRIES = [["CL","Chile","🇨🇱"],["PE","Perú","🇵🇪"],["CO","Colombia","🇨🇴"],["MX","México","🇲🇽"],["AR","Argentina","🇦🇷"],["EC","Ecuador","🇪🇨"],["BR","Brasil","🇧🇷"],["OT","Otro","🌎"]];
+const ctryLabel = k => { const c = CAL_COUNTRIES.find(x=>x[0]===k); return c ? c[2]+" "+c[1] : k; };
+const AUDIENCES = [
+  {k:"prospectos", l:"Prospectos", d:"Leads o bases de prospección que aún no son clientes"},
+  {k:"todos", l:"Clientes", d:"Clientes actuales"},
+  {k:"negociaciones", l:"Negociaciones", d:"Tratos abiertos"},
+  {k:"basenueva", l:"Base nueva", d:"Base recién cargada (evento, compra, etc.)"},
+  {k:"nuevos", l:"Nuevos admins", ex:true}, {k:"migracion", l:"Migración", ex:true}, {k:"starter", l:"Starter", ex:true},
+  {k:"box", l:"Clientes BOX", ex:true}, {k:"gva", l:"GVA", ex:true}, {k:"interno", l:"Interno", ex:true}];
+const AUD_EX = new Set(AUDIENCES.filter(a=>a.ex).map(a=>a.k));
+const audLabel = k => (AUDIENCES.find(a=>a.k===k)||{l:k}).l;
+const CAL_CANALES = ["Email","Newsletter","Invitación webinar","Recordatorio webinar","Evento","Campaña","Mantención","Master / evento","Cadencia"];
+const CAL_ESTADOS = ["Planificado","Programado","Enviado","Confirmado","Cancelado"];
+const CAL_AREAS = ["CX","Producto","Marketing","Comercial"];
+function cadAudiences(c){ const s = (c && c.settings) || {}; return Array.isArray(s.audiences) ? s.audiences.filter(Boolean) : []; }
+const CAL_NAME2CODE = {"Chile":"CL","Perú":"PE","Colombia":"CO","México":"MX","Argentina":"AR","Ecuador":"EC","Brasil":"BR"};
+function calCountries(c){ const s = (c && c.settings) || {}; if (Array.isArray(s.countries) && s.countries.length) return s.countries;
+  let terr = []; try{ terr = cadCountries(c).map(n=>CAL_NAME2CODE[n] || (CAL_COUNTRIES.some(x=>x[0]===n) ? n : "OT")); }catch(e){}
+  if (terr.length) return [...new Set(terr)]; return s.country && s.country!=="OT" ? [s.country] : []; }
+function guessAudiences(c){ if (isProspect(c) || c.module==="Leads") return ["prospectos"]; if (c.module==="Deals") return ["negociaciones"]; return ["todos"]; }
+const ymdL = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const parseYmd = s => new Date(String(s||"").slice(0,10)+"T12:00:00");
+function weekOf(s){ const d = parseYmd(s); d.setDate(d.getDate()-((d.getDay()+6)%7)); return ymdL(d); }
+const isCommsEditor = () => !!(window.__GV_WEB && (window.__GV_WEB.comms || window.__GV_WEB.owner));
+const comAud = x => Array.isArray(x.audiencias) && x.audiencias.length ? x.audiencias : [x.segmento || "todos"];
+const comCounts = x => !x.operativo && x.canal!=="Evento" && x.estado!=="Cancelado";
+/* Correos de una cadencia como comunicados (cada correo en su fecha) */
+function cadEmails(c, startMs){
+  const st = startMs || (c.real && c.real.at && Date.parse(c.real.at)) || (c.activatedAt && Date.parse(c.activatedAt));
+  if (!st || !Array.isArray(c.steps)) return [];
+  const biz = isBiz(c); const active = c.real && c.real.status==="active";
+  return c.steps.map((s,i)=>{ const t = s.req && s.req.sendAt && !isNaN(sendAtMs(s.req.sendAt)) ? sendAtMs(s.req.sendAt) : addDaysMode(st, s.day||0, biz);
+    return {id:`cad:${c.id}:${i}`, virtual:true, cadId:c.id, titulo:`${c.name} · correo ${i+1}`, fecha:ymdL(new Date(t)), canal:"Cadencia",
+      paises:calCountries(c), audiencias:cadAudiences(c), estado: active ? (t < Date.now() ? "Enviado" : "Programado") : "Planificado",
+      responsable:c.createdBy||"", continua: c.settings && c.settings.enrollMode==="continuous", area:"Comercial"}; });
+}
+/* Choques con el límite semanal (por país × audiencia) */
+function limitConflicts(cands, pool, limit){
+  const map = new Map(); const all = pool.concat(cands);
+  for (const it of cands){ if (!comCounts(it) || !it.fecha) continue; const wk = weekOf(it.fecha);
+    for (const p of (it.paises||[])) for (const a of comAud(it)){ if (AUD_EX.has(a)) continue;
+      const same = all.filter(x=>comCounts(x) && x.fecha && weekOf(x.fecha)===wk && (x.paises||[]).includes(p) && comAud(x).includes(a));
+      const ids = new Set(); const uniq = same.filter(x=>{ if (ids.has(x.id)) return false; ids.add(x.id); return true; });
+      if (uniq.length > limit){ const key = wk+"|"+p+"|"+a; const prev = map.get(key); if (!prev || prev.n < uniq.length) map.set(key, {wk, p, a, n:uniq.length, items:uniq}); } } }
+  return [...map.values()].sort((x,y)=>x.wk.localeCompare(y.wk));
+}
+let CAL_CACHE = null;
+async function loadCalData(force){
+  if (CAL_CACHE && !force && Date.now()-CAL_CACHE.t < 60000) return CAL_CACHE;
+  const [com, cfg, cads] = await Promise.all([
+    caps.db.collection("cal/comunicados").get().then(s=>s.docs.map(d=>({id:d.id, ...d.data()}))).catch(()=>[]),
+    caps.db.doc("cal/config/ajustes").get().then(d=>d.exists ? d.data() : {}).catch(()=>({})),
+    caps.db.collection("cadences").get().then(s=>s.docs.map(d=>({id:d.id, ...d.data()}))).catch(()=>[])]);
+  const live = cads.filter(c=>!c.demo && c.real && c.real.status==="active");
+  CAL_CACHE = {t:Date.now(), com, cfg:{limiteSemanal:2, ...cfg}, cads, virt: live.flatMap(c=>cadEmails(c))};
+  return CAL_CACHE;
+}
+const calMonthLabel = d => d.toLocaleDateString("es-MX",{month:"long", year:"numeric"});
+function MultiChips({opts, value, onChange, label}){
+  const v = value || [];
+  return html`<div className="row" style=${{gap:6,flexWrap:"wrap"}} role="group" aria-label=${label}>${opts.map(([k,l])=>{ const on = v.includes(k);
+    return html`<button key=${k} type="button" className=${"chip"+(on?" on":"")} aria-pressed=${on} style=${on?{borderColor:"var(--blue)",background:"var(--blue-50)",color:"var(--blue)",fontWeight:700}:null}
+      onClick=${()=>onChange(on ? v.filter(x=>x!==k) : [...v, k])}>${on ? "✓ " : ""}${l}</button>`; })}</div>`;
+}
+/* Paso 1 de la cadencia: países y tipo de audiencia */
+function CalTags({cad, upd}){
+  const aud = cadAudiences(cad); const ct = calCountries(cad);
+  useEffect(()=>{ if (cad.real && cad.real.id) return; if (!aud.length) upd(c=>{ c.settings.audiences = guessAudiences(c); }); if (!(cad.settings && cad.settings.tz)) upd(c=>{ c.settings.tz = myTz(); }); },[cad.module, cad.source]);
+  return html`<div className="card pad" style=${{marginTop:16}}>
+    <h4 className="wz-sub" style=${{marginTop:0}}>País, tipo de base y horario</h4>
+    <p className="muted" style=${{fontSize:12.5,margin:"0 0 10px"}}>Así cada correo aparece en el calendario en su fecha y vemos si nos estamos pisando con otras comunicaciones (máximo por semana por país y audiencia).</p>
+    <label className="lbl">¿A qué países va?</label>
+    <${MultiChips} label="Países" opts=${CAL_COUNTRIES.map(c=>[c[0], c[2]+" "+c[1]])} value=${ct} onChange=${v=>upd(c=>{ c.settings.countries = v; })}/>
+    <label className="lbl" style=${{marginTop:12}}>¿A qué tipo de base? <span className="muted" style=${{fontWeight:400}}>(puedes elegir varias)</span></label>
+    <${MultiChips} label="Audiencia" opts=${AUDIENCES.map(a=>[a.k, a.l])} value=${aud} onChange=${v=>upd(c=>{ c.settings.audiences = v; })}/>
+    <label className="lbl" style=${{marginTop:12}}>Zona horaria de envío</label>
+    <div className="row" style=${{gap:8,flexWrap:"wrap"}}><select className="in" style=${{width:"auto"}} value=${cadTz(cad)} onChange=${e=>{ const v = e.target.value; upd(c=>{ c.settings.tz = v; }); }} aria-label="Zona horaria de envío">${TZ_OPTS.concat(TZ_OPTS.some(x=>x[0]===cadTz(cad)) ? [] : [[cadTz(cad), cadTz(cad)]]).map(([z,l])=>html`<option key=${z} value=${z}>${l}</option>`)}</select>
+      <span className="muted" style=${{fontSize:12.5}}>Los correos salen de lunes a viernes entre 9:00 y 18:00 en esta hora (ahora allá son las ${new Intl.DateTimeFormat("es-MX",{timeZone:cadTz(cad), hour:"2-digit", minute:"2-digit", hourCycle:"h23"}).format(new Date())}). Las fechas fijas también usan esta hora.</span></div>
+    ${(!ct.length || !aud.length) && html`<p className="muted" style=${{fontSize:12.5,margin:"8px 0 0",color:"var(--warn, #b26b00)"}}>Falta ${!ct.length && !aud.length ? "elegir países y audiencia" : !ct.length ? "elegir al menos un país" : "elegir la audiencia"}: se pide antes de activar.</p>`}
+  </div>`;
+}
+/* Revisión del límite semanal al activar o solicitar */
+function LimitCheck({cad, onState}){
+  const [st, setSt] = useState({loading:true}); const [just, setJust] = useState(cad.settings && cad.settings.limitJust || "");
+  const ct = calCountries(cad), aud = cadAudiences(cad);
+  useEffect(()=>{ let alive = true;
+    loadCalData(true).then(d=>{ if (!alive) return;
+      const start = cad.real && cad.real.at ? Date.parse(cad.real.at) : Date.now();
+      const mine = cadEmails({...cad, real:{...(cad.real||{}), at:new Date(start).toISOString(), status:"active"}}, start).filter(x=>x.fecha >= ymdL(new Date()));
+      const pool = d.com.concat(d.virt.filter(x=>x.cadId!==cad.id));
+      setSt({loading:false, conf: limitConflicts(mine, pool, Number(d.cfg.limiteSemanal)||2), limit:Number(d.cfg.limiteSemanal)||2});
+    }).catch(()=>alive && setSt({loading:false, conf:[], err:true}));
+    return ()=>{ alive = false; }; },[cad.id, ct.join(), aud.join(), cad.steps.map(s=>s.day+"|"+(s.req&&s.req.sendAt||"")).join()]);
+  const missing = !ct.length || !aud.length;
+  const ok = !missing && !st.loading && (!st.conf || !st.conf.length || just.trim().length >= 15);
+  useEffect(()=>{ onState && onState({ok, missing, just:just.trim(), conf:(st.conf||[]).map(c=>({wk:c.wk, p:c.p, a:c.a, n:c.n, items:c.items.map(x=>x.titulo).slice(0,8)}))}); },[ok, missing, just, st]);
+  if (missing) return html`<div className="alert bad" style=${{marginTop:10}}><${I} n="alert"/><div><b>Falta clasificar la cadencia.</b> En el paso 1, en «Para el calendario de comunicados», elige ${!ct.length ? "los países" : ""}${!ct.length && !aud.length ? " y " : ""}${!aud.length ? "el tipo de base" : ""}.</div></div>`;
+  if (st.loading) return html`<div className="muted" style=${{fontSize:12.5,margin:"10px 0"}}><span className="spin"></span> Revisando el calendario de comunicados…</div>`;
+  if (!st.conf || !st.conf.length) return html`<div className="alert" style=${{marginTop:10}}><${I} n="check"/><div>Calendario de comunicados: no supera el límite de ${st.limit} por semana para ${ct.map(ctryLabel).join(", ")} · ${aud.map(audLabel).join(", ")}.</div></div>`;
+  return html`<div className="alert warn" style=${{marginTop:10,display:"block"}}>
+    <div className="row" style=${{gap:8}}><${I} n="alert"/><b>Esta cadencia supera el límite de ${st.limit} comunicaciones por semana</b></div>
+    <ul style=${{margin:"8px 0 8px 18px",padding:0,fontSize:13}}>${st.conf.map(c=>html`<li key=${c.wk+c.p+c.a}>Semana del ${fmtD(parseYmd(c.wk))} · ${ctryLabel(c.p)} · ${audLabel(c.a)}: <b>${c.n}</b> envíos (${c.items.map(x=>x.titulo).slice(0,4).join("; ")}${c.items.length>4?"…":""})</li>`)}</ul>
+    <label className="lbl" htmlFor="lim-just">¿Por qué es necesario enviar igual? <span className="muted" style=${{fontWeight:400}}>(queda en el historial y lo ve quien aprueba)</span></label>
+    <textarea id="lim-just" className="in" rows="2" value=${just} onChange=${e=>setJust(e.target.value)} placeholder="Ej: el webinar es el jueves y este recordatorio no se puede mover"></textarea>
+    ${just.trim().length < 15 && html`<small className="muted">Escribe al menos 15 caracteres para continuar.</small>`}
+  </div>`;
+}
+function ComForm({item, onClose, onSaved, data}){
+  const me = (window.__GV_WEB && window.__GV_WEB.email) || "";
+  const [f, setF] = useState(()=>({titulo:"", fecha:ymdL(new Date()), hora:"", canal:"Email", paises:[], audiencias:["todos"], area:"CX", estado:"Planificado", responsable:"", notas:"", operativo:false, justificacion:"", ...(item||{}), audiencias: item ? comAud(item) : ["todos"]}));
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const isNew = !item || !item.id;
+  const canEdit = isNew || isCommsEditor() || sameMail(item.createdBy||"", me);
+  const set = (k,v)=>setF(x=>({...x, [k]:v}));
+  const limit = Number(data.cfg.limiteSemanal)||2;
+  const conf = f.fecha && f.paises.length ? limitConflicts([{...f, id:f.id||"__new"}], data.com.filter(x=>x.id!==f.id).concat(data.virt), limit) : [];
+  const save = async ()=>{
+    if (!f.titulo.trim()) { setErr("Ponle un título."); return; }
+    if (!f.paises.length) { setErr("Elige al menos un país."); return; }
+    if (!f.audiencias.length) { setErr("Elige la audiencia."); return; }
+    if (conf.length && f.justificacion.trim().length < 15) { setErr("Supera el límite semanal: explica por qué es necesario (al menos 15 caracteres)."); return; }
+    setBusy(true); setErr("");
+    try{
+      const id = f.id || uid().replace(/-/g,"").slice(0,20);
+      const {id:_, virtual, ...rest} = f;
+      const d = {...rest, segmento:f.audiencias[0]||"todos", titulo:f.titulo.trim(), actualizado:new Date().toISOString(), ...(isNew ? {createdBy:me, createdAt:new Date().toISOString()} : {})};
+      if (!conf.length) delete d.justificacion;
+      await caps.db.doc(`cal/comunicados/${id}`).set(d); CAL_CACHE = null; onSaved && onSaved(); onClose();
+    }catch(e){ setErr("No se pudo guardar: "+((e && e.message)||"")); setBusy(false); }
+  };
+  const del = async ()=>{ if (!confirm("¿Eliminar este comunicado del calendario?")) return; setBusy(true);
+    try{ await caps.db.doc(`cal/comunicados/${f.id}`).delete(); CAL_CACHE = null; onSaved && onSaved(); onClose(); }catch(e){ setErr("No se pudo eliminar."); setBusy(false); } };
+  return html`<div className="modal-bg" onClick=${()=>!busy && onClose()}><div className="card modal" style=${{maxWidth:620}} role="dialog" aria-label="Comunicado" onClick=${e=>e.stopPropagation()}>
+    <h3 style=${{marginTop:0}}>${isNew ? "Agregar comunicado" : canEdit ? "Editar comunicado" : "Comunicado"}</h3>
+    <fieldset disabled=${!canEdit || busy} style=${{border:0,padding:0,margin:0}}>
+    <label className="lbl">Título</label><input className="in" value=${f.titulo} onChange=${e=>set("titulo", e.target.value)} placeholder="Ej: Newsletter diciembre Chile"/>
+    <div className="row" style=${{gap:10,marginTop:10,flexWrap:"wrap"}}>
+      <div style=${{flex:"1 1 150px"}}><label className="lbl">Fecha</label><input className="in" type="date" value=${f.fecha} onChange=${e=>set("fecha", e.target.value)}/></div>
+      <div style=${{flex:"1 1 100px"}}><label className="lbl">Hora (opcional)</label><input className="in" type="time" value=${f.hora||""} onChange=${e=>set("hora", e.target.value)}/></div>
+      <div style=${{flex:"1 1 160px"}}><label className="lbl">Canal</label><select className="in" value=${f.canal} onChange=${e=>set("canal", e.target.value)}>${CAL_CANALES.filter(c=>c!=="Cadencia").concat(CAL_CANALES.includes(f.canal)?[]:[f.canal]).map(c=>html`<option key=${c}>${c}</option>`)}</select></div>
+    </div>
+    <label className="lbl" style=${{marginTop:10}}>Países</label><${MultiChips} label="Países" opts=${CAL_COUNTRIES.map(c=>[c[0], c[2]+" "+c[1]])} value=${f.paises} onChange=${v=>set("paises", v)}/>
+    <label className="lbl" style=${{marginTop:10}}>Audiencia</label><${MultiChips} label="Audiencia" opts=${AUDIENCES.map(a=>[a.k, a.l])} value=${f.audiencias} onChange=${v=>set("audiencias", v)}/>
+    <div className="row" style=${{gap:10,marginTop:10,flexWrap:"wrap"}}>
+      <div style=${{flex:"1 1 120px"}}><label className="lbl">Área</label><select className="in" value=${f.area} onChange=${e=>set("area", e.target.value)}>${CAL_AREAS.concat(CAL_AREAS.includes(f.area)?[]:[f.area]).map(c=>html`<option key=${c}>${c}</option>`)}</select></div>
+      <div style=${{flex:"1 1 140px"}}><label className="lbl">Estado</label><select className="in" value=${f.estado} onChange=${e=>set("estado", e.target.value)}>${CAL_ESTADOS.concat(CAL_ESTADOS.includes(f.estado)?[]:[f.estado]).map(c=>html`<option key=${c}>${c}</option>`)}</select></div>
+      <div style=${{flex:"1 1 160px"}}><label className="lbl">Responsable</label><input className="in" value=${f.responsable||""} onChange=${e=>set("responsable", e.target.value)}/></div>
+    </div>
+    <label className="row" style=${{gap:8,marginTop:10,fontSize:13}}><input type="checkbox" checked=${!!f.operativo} onChange=${e=>set("operativo", e.target.checked)}/>Es operativo (mantención, bienvenida, migración…): no cuenta para el límite</label>
+    <label className="lbl" style=${{marginTop:10}}>Notas</label><textarea className="in" rows="2" value=${f.notas||""} onChange=${e=>set("notas", e.target.value)}></textarea>
+    ${conf.length > 0 && html`<div className="alert warn" style=${{marginTop:10,display:"block"}}><b>Supera el límite de ${limit} por semana:</b>
+      <ul style=${{margin:"6px 0 6px 18px",padding:0,fontSize:12.5}}>${conf.map(c=>html`<li key=${c.wk+c.p+c.a}>${ctryLabel(c.p)} · ${audLabel(c.a)}: ${c.n} esa semana (${c.items.filter(x=>x.id!==(f.id||"__new")).map(x=>x.titulo).slice(0,3).join("; ")})</li>`)}</ul>
+      <label className="lbl">Justificación</label><textarea className="in" rows="2" value=${f.justificacion||""} onChange=${e=>set("justificacion", e.target.value)} placeholder="¿Por qué es necesario enviarlo igual esa semana?"></textarea></div>`}
+    </fieldset>
+    ${!canEdit && html`<p className="muted" style=${{fontSize:12.5}}>Solo quien lo creó o el equipo editor del calendario puede cambiarlo.</p>`}
+    ${f.justificacion && !conf.length && !isNew && html`<p className="muted" style=${{fontSize:12.5}}>Justificación registrada: «${f.justificacion}»</p>`}
+    ${err && html`<div className="alert bad"><${I} n="alert"/>${err}</div>`}
+    <div className="row" style=${{gap:8,marginTop:14,justifyContent:"flex-end"}}>
+      ${!isNew && canEdit && html`<button className="btn ghost" style=${{marginRight:"auto",color:"var(--danger, #b3261e)"}} onClick=${del} disabled=${busy}><${I} n="trash"/>Eliminar</button>`}
+      <button className="btn" onClick=${onClose} disabled=${busy}>${canEdit ? "Cancelar" : "Cerrar"}</button>
+      ${canEdit && html`<button className="btn primary" onClick=${save} disabled=${busy}>${busy ? "Guardando…" : "Guardar"}</button>`}
+    </div>
+  </div></div>`;
+}
+function CalendarView({onOpenCad}){
+  const [data, setData] = useState(null); const [err, setErr] = useState("");
+  const [month, setMonth] = useState(()=>{ const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1, 12); });
+  const [fp, setFp] = useState([]); const [fa, setFa] = useState(""); const [showCad, setShowCad] = useState(true);
+  const [edit, setEdit] = useState(null); const [cfgOpen, setCfgOpen] = useState(false); const [lim, setLim] = useState(2);
+  const load = async (force)=>{ try{ const d = await loadCalData(force); setData(d); setLim(Number(d.cfg.limiteSemanal)||2); }catch(e){ setErr("No pude cargar el calendario."); } };
+  useEffect(()=>{ load(true); },[]);
+  if (!data) return html`<div className="top"><h1>Calendario de comunicados</h1></div><div className="wrap"><div className="card pad">${err || html`<span className="spin"></span> Cargando…`}</div></div>`;
+  const limit = Number(data.cfg.limiteSemanal)||2;
+  const all = data.com.concat(showCad ? data.virt : []);
+  const vis = all.filter(x=>(!fp.length || (x.paises||[]).some(p=>fp.includes(p))) && (!fa || comAud(x).includes(fa)));
+  const first = new Date(month); const start = new Date(first); start.setDate(1-((first.getDay()+6)%7));
+  const weeks = []; for (let w=0; w<6; w++){ const row = []; for (let i=0;i<7;i++){ const d = new Date(start); d.setDate(start.getDate()+w*7+i); row.push(d); } if (w===5 && row[0].getMonth()!==month.getMonth()) break; weeks.push(row); }
+  const byDay = {}; vis.forEach(x=>{ (byDay[x.fecha] = byDay[x.fecha] || []).push(x); });
+  const weekLoad = wk => { const c = {}; all.filter(x=>x.fecha && weekOf(x.fecha)===wk && comCounts(x)).forEach(x=>(x.paises||[]).forEach(p=>comAud(x).forEach(a=>{ if (AUD_EX.has(a)) return; if (fp.length && !fp.includes(p)) return; if (fa && a!==fa) return; const k=p+"|"+a; c[k]=(c[k]||0)+1; }))); const arr = Object.entries(c).sort((a,b)=>b[1]-a[1]); return arr; };
+  const today = ymdL(new Date());
+  const color = x => x.virtual ? "var(--blue)" : x.canal==="Evento" ? "#c98a00" : x.operativo ? "var(--fg-3)" : "#1b7a4a";
+  const saveCfg = async ()=>{ try{ await caps.db.doc("cal/config/ajustes").set({...data.cfg, limiteSemanal:Math.max(1, parseInt(lim,10)||2)}); CAL_CACHE = null; await load(true); setCfgOpen(false); pushToast("Ajustes guardados"); }catch(e){ pushToast("Solo el equipo editor del calendario puede cambiar los ajustes.","bad"); } };
+  const csv = async ()=>{ if (!caps.downloads) return; const esc = v => { const s = v==null ? "" : String(v); return /[",\n;]/.test(s) ? '"'+s.replace(/"/g,'""')+'"' : s; };
+    const rows = [["fecha","hora","titulo","canal","paises","audiencia","area","estado","responsable","operativo","justificacion","notas"], ...vis.slice().sort((a,b)=>String(a.fecha).localeCompare(b.fecha)).map(x=>[x.fecha,x.hora||"",x.titulo,x.canal,(x.paises||[]).join(" "),comAud(x).map(audLabel).join(" / "),x.area||"",x.estado||"",x.responsable||"",x.operativo?"sí":"",x.justificacion||"",x.notas||""])];
+    try{ await caps.downloads.save({filename:"calendario-comunicados.csv", data:new Blob(["﻿"+rows.map(r=>r.map(esc).join(",")).join("\n")],{type:"text/csv"})}); }catch(e){} };
+  return html`<div className="top"><h1>Calendario de comunicados</h1><div className="sp"></div>
+      ${caps.downloads && html`<button className="btn sm" onClick=${csv}><${I} n="download"/>CSV</button>`}
+      ${isCommsEditor() && html`<button className="btn sm" onClick=${()=>setCfgOpen(o=>!o)}><${I} n="sliders"/>Ajustes</button>`}
+      <button className="btn sm primary" onClick=${()=>setEdit({})}><${I} n="plus"/>Agregar comunicado</button></div>
+  <div className="wrap" style=${{maxWidth:1250}}>
+    <p className="muted" style=${{margin:"0 0 12px"}}>Todo lo que le escribimos a cada base, en un solo lugar. Las cadencias activas aparecen solas (en azul), cada correo en su fecha. Límite: <b>${limit} comunicaciones por semana</b> por país y tipo de base (eventos y envíos operativos no cuentan).</p>
+    ${cfgOpen && html`<div className="card pad" style=${{marginBottom:12}}><div className="row" style=${{gap:10,flexWrap:"wrap"}}><label className="lbl" style=${{margin:0}}>Límite semanal por país y audiencia</label>
+      <input className="in" type="number" min="1" max="10" style=${{width:90}} value=${lim} onChange=${e=>setLim(e.target.value)}/><button className="btn sm primary" onClick=${saveCfg}>Guardar</button></div></div>`}
+    <div className="card pad" style=${{marginBottom:12}}>
+      <div className="row" style=${{gap:10,flexWrap:"wrap",alignItems:"center"}}>
+        <button className="btn sm" onClick=${()=>setMonth(m=>new Date(m.getFullYear(), m.getMonth()-1, 1, 12))} aria-label="Mes anterior">‹</button>
+        <b style=${{minWidth:150,textAlign:"center",textTransform:"capitalize"}}>${calMonthLabel(month)}</b>
+        <button className="btn sm" onClick=${()=>setMonth(m=>new Date(m.getFullYear(), m.getMonth()+1, 1, 12))} aria-label="Mes siguiente">›</button>
+        <button className="linkbtn" onClick=${()=>{ const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1, 12)); }}>Hoy</button>
+        <span className="grow"></span>
+        <select className="in" style=${{width:"auto"}} value=${fa} onChange=${e=>setFa(e.target.value)} aria-label="Audiencia"><option value="">Todas las audiencias</option>${AUDIENCES.map(a=>html`<option key=${a.k} value=${a.k}>${a.l}</option>`)}</select>
+        <label className="row" style=${{gap:6,fontSize:13}}><input type="checkbox" checked=${showCad} onChange=${e=>setShowCad(e.target.checked)}/>Cadencias</label>
+      </div>
+      <div style=${{marginTop:10}}><${MultiChips} label="Países" opts=${CAL_COUNTRIES.map(c=>[c[0], c[2]+" "+c[1]])} value=${fp} onChange=${setFp}/></div>
+    </div>
+    <div className="calg" role="grid">
+      <div className="calg-h">${["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].map(d=>html`<div key=${d}>${d}</div>`)}<div>Semana</div></div>
+      ${weeks.map(row=>{ const wk = ymdL(row[0]); const ld = weekLoad(wk); const top = ld[0]; const over = ld.filter(([,n])=>n>limit);
+        return html`<div className="calg-r" key=${wk}>
+        ${row.map(d=>{ const k = ymdL(d); const items = (byDay[k]||[]).sort((a,b)=>String(a.hora||"").localeCompare(b.hora||""));
+          return html`<div key=${k} className=${"calg-d"+(d.getMonth()!==month.getMonth()?" out":"")+(k===today?" today":"")}>
+            <span className="calg-n">${d.getDate()}</span>
+            ${items.slice(0,6).map(x=>html`<button key=${x.id} className=${"calg-i"+(x.estado==="Cancelado"?" cx":"")} style=${{borderLeftColor:color(x)}} title=${`${x.titulo} · ${(x.paises||[]).join(" ")} · ${comAud(x).map(audLabel).join(", ")}${x.justificacion?" · Justificación: "+x.justificacion:""}`}
+              onClick=${()=>x.virtual ? onOpenCad && onOpenCad(x.cadId) : setEdit(x)}>${x.hora ? html`<small>${x.hora} </small>` : ""}${x.titulo}<small className="calg-m"> ${(x.paises||[]).join(" ")}${x.justificacion ? " ⚠" : ""}</small></button>`)}
+            ${items.length>6 && html`<small className="muted">+${items.length-6} más</small>`}
+          </div>`; })}
+        <div className=${"calg-w"+(over.length?" bad":"")}>${top ? html`<b>${top[1]}/${limit}</b><small>${over.length ? over.slice(0,3).map(([k,n])=>{ const [p,a]=k.split("|"); return p+" "+audLabel(a)+": "+n; }).join(" · ") : (()=>{ const [p,a]=top[0].split("|"); return p+" "+audLabel(a); })()}</small>` : html`<small className="muted">—</small>`}</div>
+      </div>`; })}
+    </div>
+    <p className="muted" style=${{fontSize:12,marginTop:8}}><span style=${{color:"var(--blue)"}}>■</span> Cadencia activa · <span style=${{color:"#1b7a4a"}}>■</span> Comunicado · <span style=${{color:"#c98a00"}}>■</span> Evento · <span style=${{color:"var(--fg-3)"}}>■</span> Operativo · ⚠ con justificación por superar el límite</p>
+  </div>
+  ${edit && html`<${ComForm} item=${edit.id ? edit : null} data=${data} onClose=${()=>setEdit(null)} onSaved=${()=>load(true)}/>`}`;
+}
+/* ---------------- Taller de correos ---------------- */
+let TALLER_GUIDE = "";
+async function loadTallerGuide(){ try{ const d = await caps.db.doc("taller/guia/actual").get(); TALLER_GUIDE = d.exists ? String((d.data()||{}).texto||"") : ""; }catch(e){} return TALLER_GUIDE; }
+function tallerNote(){ return TALLER_GUIDE.trim() ? `\n\nGuía de tono del Taller de correos de GeoVictoria (síguela al escribir):\n${TALLER_GUIDE.trim().slice(0,6000)}` : ""; }
+/* Pasa los bloques de un borrador del Taller a HTML simple para correo */
+function tallerHtml(d){
+  let bl = []; try{ bl = JSON.parse(d.bloques||"[]"); }catch(e){}
+  const e = s => String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+  const safeU = u => /^(https?:|mailto:|#|\$\{)/i.test(String(u||"").trim()) ? String(u).trim() : "#";
+  const inl = s => e(s).replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(m,t,u)=>`<a href="${safeU(u)}" style="color:#00aff2;font-weight:bold;text-decoration:none;">${t}</a>`).replace(/\{\{\s*contact\.firstname\s*\}\}/g,"${Contacts.First Name}");
+  const P = 'style="margin:0 0 14px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:21px;color:#23496d;"';
+  const paras = s => String(s||"").split(/\n\s*\n/).map(x=>x.trim()).filter(Boolean).map(x=>`<p ${P}>${inl(x).replace(/\n/g,"<br>")}</p>`).join("");
+  const btn = (t,l,sec) => t ? `<p style="margin:6px 0 16px 0;"><a href="${e(safeU(l))}" style="display:inline-block;padding:10px 26px;border-radius:22px;font-family:Arial,Helvetica,sans-serif;font-size:13px;font-weight:bold;text-decoration:none;${sec?"border:2px solid #00aff2;color:#00aff2;":"background:#ffbb00;color:#ffffff;"}">${e(t)}</a></p>` : "";
+  const lines = s => String(s||"").split("\n").map(x=>x.trim()).filter(Boolean);
+  const hide = b => new Set(Array.isArray(b.ocultos)?b.ocultos:[]);
+  return bl.map(b=>{ const h = hide(b); const g = k => h.has(k) ? "" : b[k];
+    switch(b.type){
+      case "banner": return g("imagen") && !/^URL_/.test(b.imagen) ? `<p style="margin:0 0 16px 0;"><img src="${e(safeU(b.imagen))}" alt="${e(b.alt)}" width="580" style="width:100%;max-width:580px;height:auto;display:block;border:0;"></p>` : "";
+      case "saludo": return `<p ${P}>${inl(g("texto"))}</p>`;
+      case "texto": case "textoImagen": return (g("destacado")?`<p ${P}><strong>${inl(String(b.destacado).replace(/\*\*/g,""))}</strong></p>`:"")+paras(g("cuerpo"));
+      case "titulo": return `<p style="margin:18px 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:17px;line-height:24px;font-weight:bold;color:#00aff2;">${inl(g("titulo"))}</p>`+paras(g("bajada"));
+      case "boton": return btn(g("texto"), b.link, b.estilo==="secundario")+btn(g("texto2"), b.link2, b.estilo2!=="primario");
+      case "checklist": return (g("titulo")?`<p ${P}><strong>${inl(b.titulo)}</strong></p>`:"")+lines(g("items")).map(x=>{ const [t,dd]=x.split(/\s+\|\s*/); return `<p ${P}>✅ ${dd!=null&&dd!==""?`<strong>${inl(t)}</strong> ${inl(dd)}`:inl(t)}</p>`; }).join("")+(g("nota")?`<p ${P}><em>${inl(b.nota)}</em></p>`:"");
+      case "caja": case "aviso": return `<div style="background:${b.color==="amarillo"?"#fff6dc":"#e6f8fe"};border-radius:12px;padding:16px 18px;margin:0 0 16px 0;">${g("titulo")?`<p ${P}><strong>${inl(b.titulo)}</strong></p>`:""}${paras(g("cuerpo")||g("texto"))}${btn(g("boton"), b.link)}${btn(g("boton2"), b.link2, true)}</div>`;
+      case "evento": return `<div style="background:#e6f8fe;border-radius:12px;padding:16px 18px;margin:0 0 16px 0;">${g("encabezado")?`<p ${P}><strong>${inl(b.encabezado)}</strong></p>`:""}<p ${P}>📅 ${e(b.dia)} de ${e(b.mes)} · ⏰ ${e(b.hora)} (${e(b.zona)}) · ${e(b.modalidad)} ${e(b.plataforma)}</p>${g("titulo")?`<p ${P}><strong>${inl(b.titulo)}</strong></p>`:""}${paras(g("descripcion"))}${btn(g("boton"), b.link)}</div>`;
+      case "tarjetas": case "tarjetaBorde": case "blog": { const it = Array.isArray(b.items) ? b.items : lines(b.items).map(x=>{ const [t,c,l]=x.split(/\s+\|\s*/); return {titulo:t, cuerpo:c, link:l}; });
+        return (g("titulo")?`<p ${P}><strong>${inl(b.titulo)}</strong></p>`:"")+it.map(x=>`<p ${P}><strong>${inl(x.titulo)}</strong><br>${inl(x.cuerpo||"")}${x.link?` <a href="${e(safeU(x.link))}" style="color:#00aff2;font-weight:bold;text-decoration:none;">Leer más</a>`:""}</p>`).join(""); }
+      case "capacitacion": { const it = Array.isArray(b.items) ? b.items : lines(b.items).map(x=>{ const [f,t,l]=x.split(/\s+\|\s*/); return {fecha:f, titulo:t, link:l}; });
+        return (g("titulo")?`<p ${P}><strong>${inl(b.titulo)}</strong></p>`:"")+it.map(x=>`<p ${P}>${e(x.fecha)}<br><a href="${e(safeU(x.link))}" style="color:#00aff2;font-weight:bold;text-decoration:none;">${e(x.titulo)}</a></p>`).join("")+(g("cierre")?`<p ${P}><a href="${e(safeU(b.link))}" style="color:#00aff2;font-weight:bold;text-decoration:none;">${e(b.cierre)}</a></p>`:""); }
+      case "mejora": return (g("ruta")?`<p style="margin:0 0 4px 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#5a6b7b;">${inl(b.ruta)}</p>`:"")+(g("titulo")?`<p ${P}><strong>${inl(b.titulo)}</strong></p>`:"")+paras(g("cuerpo"))+lines(g("items")).map(x=>`<p ${P}>${inl(x)}</p>`).join("")+(g("imagen")?`<p style="margin:0 0 16px 0;"><img src="${e(safeU(b.imagen))}" alt="" style="max-width:100%;height:auto;border:0;"></p>`:"");
+      case "divisor": return `<hr style="border:0;border-top:1px solid ${b.color==="gris"?"#d9e3ea":"#bfe9fb"};margin:18px 0;">`;
+      case "cierre": return paras(g("cuerpo"))+`<p ${P}>${inl(g("firma")||"").replace(/\n/g,"<br>")}</p>`;
+      default: return "";
+    }}).join("\n");
+}
+function TallerView(){
+  const [tab, setTab] = useState("borradores");
+  const [guide, setGuide] = useState(null); const [gEdit, setGEdit] = useState(""); const [gBusy, setGBusy] = useState(false); const [gMeta, setGMeta] = useState(null);
+  const [drafts, setDrafts] = useState(null); const [sel, setSel] = useState(null); const [q, setQ] = useState("");
+  const editor = isCommsEditor();
+  useEffect(()=>{
+    caps.db.doc("taller/guia/actual").get().then(d=>{ const v = d.exists ? (d.data()||{}) : {}; setGuide(String(v.texto||"")); setGEdit(String(v.texto||"")); setGMeta(v); }).catch(()=>setGuide(""));
+    caps.db.collection("taller/borradores").get().then(s=>setDrafts(s.docs.map(d=>({id:d.id, ...d.data()})).sort((a,b)=>(b.actualizado||0)-(a.actualizado||0)))).catch(()=>setDrafts([]));
+  },[]);
+  const saveGuide = async ()=>{ setGBusy(true); try{ const by = await whoAmI(); const v = {texto:gEdit, actualizado:new Date().toISOString(), por:by||""}; await caps.db.doc("taller/guia/actual").set(v); setGuide(gEdit); setGMeta(v); TALLER_GUIDE = gEdit; pushToast("Guía guardada: la IA de la herramienta ya la usa al escribir correos"); }catch(e){ pushToast("No se pudo guardar (solo el equipo editor del Taller puede cambiar la guía).","bad"); } setGBusy(false); };
+  const copyHtml = async d => { const h = tallerHtml(d); try{ await navigator.clipboard.writeText(h); pushToast("HTML copiado: pégalo en el correo de tu cadencia (vista HTML)"); }catch(e){ pushToast("No se pudo copiar.","bad"); } };
+  const delDraft = async d => { if (!confirm(`¿Eliminar el borrador «${d.nombre}»?`)) return; try{ await caps.db.doc(`taller/borradores/${d.id}`).delete(); setDrafts(x=>x.filter(y=>y.id!==d.id)); setSel(null); }catch(e){ pushToast("No se pudo eliminar.","bad"); } };
+  const nq = q.trim().toLowerCase(); const list = (drafts||[]).filter(d=>!nq || (String(d.nombre)+" "+d.asunto+" "+d.tipo).toLowerCase().includes(nq));
+  return html`<div className="top"><h1>Taller de correos</h1><div className="sp"></div></div>
+  <div className="wrap" style=${{maxWidth:1200}}>
+    <p className="muted" style=${{margin:"0 0 12px"}}>La guía de tono y los borradores del Taller de RuloCorreos, ahora dentro de la herramienta. La IA usa esta guía cada vez que le pides escribir o mejorar un correo de una cadencia.${editor ? "" : " La guía la edita el equipo de comunicaciones."}</p>
+    <div className="al-tabs" role="tablist">${[["borradores","Borradores", drafts ? drafts.length : "…"],["guia","Guía de tono", guide ? "✓" : "—"]].map(([k,l,n])=>html`<button key=${k} role="tab" aria-selected=${tab===k} className=${"al-tab"+(tab===k?" on":"")} onClick=${()=>setTab(k)}><b className="data">${n}</b><span>${l}</span></button>`)}</div>
+    ${tab==="guia" && html`<div className="card pad">
+      ${guide===null ? html`<span className="spin"></span>` : editor ? html`
+        <label className="lbl" htmlFor="tg">Guía de tono y estilo (la IA la sigue al redactar)</label>
+        <textarea id="tg" className="in" rows="18" style=${{fontFamily:"inherit",lineHeight:1.5}} value=${gEdit} onChange=${e=>setGEdit(e.target.value)} placeholder="Pega aquí la guía de tono del Taller: voz de marca, palabras que usamos y evitamos, estructura de los correos, ejemplos…"></textarea>
+        <div className="row" style=${{gap:8,marginTop:10}}><span className="muted grow" style=${{fontSize:12.5}}>${gMeta && gMeta.actualizado ? "Última edición: "+fmtDT(gMeta.actualizado)+(gMeta.por ? " · "+prettyMail(gMeta.por) : "") : "Aún no se ha guardado una guía."}</span>
+          <button className="btn" disabled=${gBusy || gEdit===guide} onClick=${()=>setGEdit(guide)}>Descartar</button>
+          <button className="btn primary" disabled=${gBusy || gEdit===guide} onClick=${saveGuide}>${gBusy ? "Guardando…" : "Guardar guía"}</button></div>`
+      : guide ? html`<div style=${{whiteSpace:"pre-wrap",lineHeight:1.55}}>${guide}</div>` : html`<div className="muted">Aún no hay una guía cargada.</div>`}
+    </div>`}
+    ${tab==="borradores" && html`<div className="card pad">
+      <div className="row" style=${{gap:8,marginBottom:12}}><input className="in grow" placeholder="Buscar borrador" value=${q} onChange=${e=>setQ(e.target.value)} aria-label="Buscar borrador"/></div>
+      ${drafts===null ? html`<span className="spin"></span>` : list.length===0 ? html`<div className="muted">No hay borradores.</div>` : html`<div className="tal-g">
+        <div className="tal-l">${list.map(d=>html`<button key=${d.id} className=${"tal-it"+(sel && sel.id===d.id?" on":"")} onClick=${()=>setSel(d)}><b>${d.nombre||"(sin nombre)"}</b><small>${d.tipo||""} · ${d.actualizado ? fmtD(d.actualizado) : ""}</small><span>${d.asunto||""}</span></button>`)}</div>
+        <div className="tal-p">${sel ? html`<div className="row" style=${{gap:8,flexWrap:"wrap",marginBottom:8}}><div className="grow"><b>${sel.asunto}</b><div className="muted" style=${{fontSize:12.5}}>${sel.preheader||""}</div></div>
+            <button className="btn sm primary" onClick=${()=>copyHtml(sel)}><${I} n="copy"/>Copiar HTML para una cadencia</button>
+            ${editor && html`<button className="btn sm ghost" onClick=${()=>delDraft(sel)}><${I} n="trash"/></button>`}</div>
+          <div className="tal-prev" dangerouslySetInnerHTML=${{__html: tallerHtml(sel).replace(/\$\{Contacts\.First Name\}/g,"María")}}></div>` : html`<div className="muted" style=${{padding:20}}>Elige un borrador para verlo.</div>`}</div>
+      </div>`}
+    </div>`}
+  </div>`;
+}
+
 function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActivate, onStop, simInfo, onSeeResults, req}){
   const engineOk = useEngine(env);
   const [cad, setCad] = useState(()=>normalizeCadence(clone(initial)));
@@ -3628,7 +3969,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     if (ok1 && ok2){ setCad(c=>({...c, status:"activa"})); setDirty(false); setAct({done:true, n:people.length, total:people.length*cad.steps.length}); }
     else setAct({err:"No se pudo activar. Intenta de nuevo."});
   };
-  const [realChk, setRealChk] = useState(null); const [typed, setTyped] = useState("");
+  const [realChk, setRealChk] = useState(null); const [typed, setTyped] = useState(""); const [limSt, setLimSt] = useState(null); const limOk = !!(limSt && limSt.ok);
   const [ckBad, setCkBad] = useState(-1); const [ckOk, setCkOk] = useState(false); const [aiDec, setAiDec] = useState(null);
   const aiDecOk = !!aiDec && !aiDec.wait && aiDec.left===0;
   const askReal = async ()=>{
@@ -3655,8 +3996,9 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
     try{
       const wasActive = cad.real && cad.real.status==="active";
       const id = await engineSync({...cad}, "active");
+      if (limSt && limSt.conf && limSt.conf.length) await tlAdd(cad.id, {kind:"limit", note:limSt.just, conf:limSt.conf});
       tlAdd(cad.id, {kind:"activate", what: wasActive ? "update" : "activate", ai: (aiDec && aiDec.list) || [], aiTotal: (aiDec && aiDec.total) || 0});
-      const n = {...cad, status:"activa", activatedAt:new Date().toISOString(), real:{status:"active", id, at:new Date().toISOString()}};
+      const n = {...cad, settings:{...cad.settings, ...(limSt && limSt.conf && limSt.conf.length ? {limitJust:limSt.just} : {})}, status:"activa", activatedAt:new Date().toISOString(), real:{status:"active", id, at:new Date().toISOString()}};
       await onSave(n); setCad(c=>({...c, status:"activa", real:n.real})); setDirty(false);
       setAct({done:true, real:true, n:realChk && realChk.n || 0, total:(realChk && realChk.n || 0)*cad.steps.length});
       setTimeout(confetti, 120);
@@ -3665,9 +4007,11 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
   const sendRequest = async (type, note)=>{
     try{
       const by = await whoAmI();
-      const n = {...cad}; await onSave(n); setDirty(false);
+      const n = {...cad, settings:{...cad.settings, ...(type!=="pause" && limSt && limSt.conf && limSt.conf.length ? {limitJust:limSt.just} : {})}}; await onSave(n); setDirty(false);
       await caps.db.doc(`requests/${cad.id}`).set({cadId:cad.id, name:cad.name, type, note:String(note||"").slice(0,500), by:by||"", at:new Date().toISOString(), status:"pending", cadUpdatedAt:new Date().toISOString(), n:(realChk&&realChk.n)||0,
-        ai: type==="pause" ? null : {total:(aiDec && aiDec.total)||0, list:(aiDec && aiDec.list)||[]}});
+        ai: type==="pause" ? null : {total:(aiDec && aiDec.total)||0, list:(aiDec && aiDec.list)||[]},
+        limit: type!=="pause" && limSt && limSt.conf && limSt.conf.length ? {just:limSt.just, conf:limSt.conf} : null});
+      if (type!=="pause" && limSt && limSt.conf && limSt.conf.length) await tlAdd(cad.id, {kind:"limit", note:limSt.just, conf:limSt.conf});
       await tlAdd(cad.id, {kind:"request", what:type, note:String(note||"").slice(0,500), ...(type==="pause" ? {} : {ai:(aiDec && aiDec.list)||[], aiTotal:(aiDec && aiDec.total)||0})});
       setAct({done:true, request:true, type});
     }catch(e){ setAct({err:"No se pudo enviar la solicitud. Intenta de nuevo."}); }
@@ -3800,12 +4144,13 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       <${CadenceCheck} cad=${cad} rows=${realChk.rows} onBad=${setCkBad} onDecisions=${setAiDec}
         onExclude=${(em, why)=>{ setCad(c=>normalizeCadence(withExclude(c, em, why))); setDirty(true); setRealChk(r=>r && r.n ? {...r, n:Math.max(0, r.n - em.length)} : r); return true; }} onApply=${f=>{ if (!applyFix(cad, f)) return false; setCad(c=>{ const m = applyFix(c, f); return m ? normalizeCadence(m) : c; }); setDirty(true); return true; }}/>
       ${ckBad>0 && html`<label className="aud-ok ck-ok"><input type="checkbox" checked=${ckOk} onChange=${e=>setCkOk(e.target.checked)}/><span>Vi lo que está <b>para corregir</b> en la revisión automática y aun así quiero seguir.</span></label>`}
+      <${LimitCheck} cad=${cad} onState=${setLimSt}/>
       <label className="aud-ok"><input type="checkbox" checked=${!!realChk.audOk} onChange=${e=>{ const v = e.target.checked; setRealChk(r=>({...r, audOk:v})); }}/><span>Revisé los filtros y los países: es a quien le quiero escribir.</span></label>
       <div className="real-sum">
         <div><span>Hoy entrarían</span><b>${realChk.n} ${plural(realChk.n,"persona","personas")}</b></div>
         <div><span>Correos si nadie responde</span><b>${realChk.n*cad.steps.length}</b></div>
         <div><span>Sale por</span><b>${cad.settings.channel==="hubspot" ? "HubSpot" : "Zoho"} · ${senderText(cad,null,true)}</b></div>
-        <div><span>Primer envío</span><b>${inSendWindow() ? "en los próximos minutos" : "en el siguiente horario hábil (L–V 9:00–18:00 CDMX)"}</b></div>
+        <div><span>Primer envío</span><b>${inSendWindow(cadTz(cad)) ? "en los próximos minutos" : "en el siguiente horario hábil (L–V 9:00–18:00, "+tzWord(cadTz(cad))+")"}</b></div>
         <div><span>Tipo</span><b>${cad.settings.enrollMode==="once" ? "Lista fija" : "Continua: entrarán nuevos cada hora"}</b></div>
       </div>
       ${realChk.err && html`<div className="alert bad"><${I} n="alert"/>${realChk.err}</div>`}
@@ -3820,8 +4165,8 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       <div className="row" style=${{justifyContent:"flex-end",marginTop:20}}>
         <button className="btn ghost" onClick=${()=>setAct(null)}>Cancelar</button>
         ${realChk && realChk.requestMode
-          ? html`<button className="btn primary" disabled=${realChk.loading || !realChk.audOk || ckBad<0 || (ckBad>0 && !ckOk) || !aiDecOk || !!terrProb || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${()=>sendRequest(cad.real && cad.real.status==="active" ? "update" : "activate", typed)}><${I} n="send"/>Enviar solicitud</button>`
-          : html`<button className="btn primary" disabled=${!realChk || realChk.loading || realChk.blocked || !realChk.audOk || ckBad<0 || (ckBad>0 && !ckOk) || !aiDecOk || !!terrProb || typed.trim().toUpperCase()!=="ACTIVAR" || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${goReal}><${I} n="send"/>Enviar de verdad</button>`}
+          ? html`<button className="btn primary" disabled=${realChk.loading || !realChk.audOk || !limOk || ckBad<0 || (ckBad>0 && !ckOk) || !aiDecOk || !!terrProb || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${()=>sendRequest(cad.real && cad.real.status==="active" ? "update" : "activate", typed)}><${I} n="send"/>Enviar solicitud</button>`
+          : html`<button className="btn primary" disabled=${!realChk || realChk.loading || realChk.blocked || !realChk.audOk || !limOk || ckBad<0 || (ckBad>0 && !ckOk) || !aiDecOk || !!terrProb || typed.trim().toUpperCase()!=="ACTIVAR" || (!(cad.real && cad.real.id) && !!nameProblem(cad))} onClick=${goReal}><${I} n="send"/>Enviar de verdad</button>`}
       </div>`
     : act==="ask" ? html`
       <div className="sim-ic"><${I} n="zap"/></div>
@@ -3837,7 +4182,7 @@ function Wizard({initial, isNew, startAt, env, onBack, onSave: onSaveRaw, onActi
       <div className="act-run">${[html`<span className="ar-n y"><${I} n="zap"/></span>`].concat(cad.steps.map((s,k)=>html`<span className="ar-n" style=${{animationDelay:(0.25+k*0.22)+"s"}}>${k+1}</span>`)).concat([html`<span className="ar-n g" style=${{animationDelay:(0.25+cad.steps.length*0.22)+"s"}}><${I} n="check"/></span>`]).reduce((acc,el,k,arr)=>acc.concat(k<arr.length-1?[el, html`<span className="ar-l" style=${{animationDelay:(0.15+k*0.22)+"s"}}></span>`]:[el]),[])}</div>
       <h3 style=${{fontSize:20,marginBottom:8}}>${act.request ? (act.type==="pause" ? "Pausa solicitada" : "Solicitud enviada") : act.real ? "Envío real activo" : "Simulación activa"}</h3>
       ${act.request && html`<p style=${{marginTop:0,color:"var(--fg-2)"}}>${act.type==="pause" ? "Quien administra la herramienta la pausará apenas la vea." : "Quien administra la herramienta la revisará y la activará. Mientras tanto no sale ningún correo."} Verás el estado en la tarjeta de la cadencia.</p>`}
-      ${act.request ? "" : act.real ? html`<p style=${{marginTop:0,color:"var(--fg-2)"}}>El motor ya tiene la cadencia. ${inSendWindow() ? "Los primeros correos salen en unos minutos." : "Los primeros correos salen en el siguiente horario hábil."} Sigue el avance en <b>Resultados → Envíos reales</b>.</p>` :
+      ${act.request ? "" : act.real ? html`<p style=${{marginTop:0,color:"var(--fg-2)"}}>El motor ya tiene la cadencia. ${inSendWindow(cadTz(cad)) ? "Los primeros correos salen en unos minutos." : "Los primeros correos salen en el siguiente horario hábil."} Sigue el avance en <b>Resultados → Envíos reales</b>.</p>` :
       html`<p style=${{marginTop:0,color:"var(--fg-2)"}}>${act.n ? html`Si fuera real, <b>${act.n} ${plural(act.n,"persona","personas")}</b> entrarían hoy a la cadencia, con hasta <b>${act.total} correos</b> en total. No se envió nada.` : html`Hoy ningún registro con correo cumple las condiciones, así que no hay nada programado. No se envió nada.`}</p>`}
       <div className="row" style=${{justifyContent:"flex-end",marginTop:20}}>
         <button className="btn ghost" onClick=${()=>{ setAct(null); onBack(); }}>Volver a mis cadencias</button>
@@ -3906,7 +4251,7 @@ function Ribbon({cad, mod, steps, wi, visited, go, live, liveKey, sims, onAdd}){
       <span className="rb-seg"></span>
       ${node(1, "mail", html`<${I} n="send"/>`, "Remitente", cad.settings.channel==="hubspot" ? "HubSpot" : cad.settings.sender==="owner" ? "Dueño" : cad.settings.sender==="account_owner" ? "Dueño cuenta" : (cad.settings.senderEmail ? cad.settings.senderEmail.split("@")[0] : "por definir"), senderText(cad,null))}
       ${cad.steps.map((s,i)=>{ const gap = i===0 ? s.day : s.day - cad.steps[i-1].day; return html`
-        <span key=${"g"+s.id} className="rb-seg lab"><em>${s.req && s.req.sendAt ? fmtSendAtShort(s.req.sendAt) : i===0 ? (isBiz(cad) ? "día háb. " : "día ")+s.day : "+"+gap+" "+(isBiz(cad) ? plural(gap,"día háb.","días háb.") : plural(gap,"día","días"))}</em></span>
+        <span key=${"g"+s.id} className="rb-seg lab"><em>${s.req && s.req.sendAt ? fmtSendAtShort(s.req.sendAt, cadTz(cad)) : i===0 ? (isBiz(cad) ? "día háb. " : "día ")+s.day : "+"+gap+" "+(isBiz(cad) ? plural(gap,"día háb.","días háb.") : plural(gap,"día","días"))}</em></span>
         ${node(emailStart+i, "email", String(i+1), "Correo "+(i+1), s.subject ? (s.subject.length>22 ? s.subject.slice(0,21)+"…" : s.subject).replace(TOKEN_RE, m=>(MMAP[m]||{}).l||m) : "sin asunto", s.subject||"")}`; })}
       <button className="rb-add" onClick=${onAdd} title="Agregar un correo" aria-label="Agregar un correo"><${I} n="plus"/></button>
       <span className="rb-seg"></span>
@@ -4237,6 +4582,7 @@ function WzBase({cad, upd, env, mod, intro, live, liveKey, runLive, sims, refres
           <span className="row" style=${{gap:10}}><span className="ic"><${I} n=${ic}/></span><b>${t}</b></span><span>${d}</span>${on && html`<span className="tick"><${I} n="check"/></span>`}</button>`)}
     </div>
     ${isProspect(cad) && html`<${ProspectBox} cad=${cad} upd=${upd}/>`}
+    <${CalTags} cad=${cad} upd=${upd}/>
     ${!isList(cad) && html`<h4 className="wz-sub step-h"><span className="step-n">2</span>Módulo de Zoho</h4>`}
     <div className="mod-pills" role="radiogroup" aria-label="Módulo de Zoho" style=${isList(cad) ? {display:"none"} : null}>
       ${Object.values(MODULES).map(m=>html`<button key=${m.key} role="radio" aria-checked=${cad.module===m.key} className=${"mod-pill "+(cad.module===m.key?"on":"")} onClick=${()=>onPick(m.key)} title=${m.desc}>
@@ -4501,8 +4847,8 @@ function WzEmail({cad, i, upd, env, mod, ctx, sample, live, liveKey, runLive, si
     <div className="card pad wz-when wz-when-top">
       <h3>${i===0 ? "¿Cuándo se envía?" : "¿Qué tiene que pasar para enviarlo?"}</h3>
       ${s.req && s.req.sendAt ? html`
-        <div className="sentence">Se envía el <input type="datetime-local" className="in inline sendat" value=${s.req.sendAt} aria-label="Fecha y hora de envío" onChange=${e=>{ const v = e.target.value; if (SENDAT_RE.test(v)) upd(c=>{ c.steps[i].req.sendAt = v; }); }}/> <span className="muted">hora de Ciudad de México</span>${i>0 ? ", solo si:" : ""}</div>
-        <p className="muted" style=${{margin:"6px 0 0",fontSize:12.5}}>${fmtSendAt(s.req.sendAt)} · Sale en la revisión de esa hora (por ejemplo, a las 10:00 sale entre 10:00 y 10:10), aunque sea fuera del horario habitual.${sendAtMs(s.req.sendAt) < Date.now() ? " Esa fecha ya pasó: si activas ahora, sale en la próxima revisión." : ""}</p>
+        <div className="sentence">Se envía el <input type="datetime-local" className="in inline sendat" value=${s.req.sendAt} aria-label="Fecha y hora de envío" onChange=${e=>{ const v = e.target.value; if (SENDAT_RE.test(v)) upd(c=>{ c.steps[i].req.sendAt = v; }); }}/> <span className="muted">hora de</span> <select className="in inline" style=${{width:"auto"}} aria-label="Zona horaria de envío" value=${cadTz(cad)} onChange=${e=>{ const v = e.target.value; upd(c=>{ c.settings.tz = v; }); }}>${TZ_OPTS.concat(TZ_OPTS.some(x=>x[0]===cadTz(cad)) ? [] : [[cadTz(cad), cadTz(cad)]]).map(([z,l])=>html`<option key=${z} value=${z}>${l}</option>`)}</select>${i>0 ? ", solo si:" : ""}</div>
+        <p className="muted" style=${{margin:"6px 0 0",fontSize:12.5}}>${fmtSendAt(s.req.sendAt, cadTz(cad))} (${tzWord(cadTz(cad))}) · Sale en la revisión de esa hora (por ejemplo, a las 10:00 sale entre 10:00 y 10:10), aunque sea fuera del horario habitual.${sendAtMs(s.req.sendAt) < Date.now() ? " Esa fecha ya pasó: si activas ahora, sale en la próxima revisión." : ""}</p>
         <button className="linkbtn" style=${{padding:0,marginTop:6}} onClick=${()=>upd(c=>{ c.steps[i].req.sendAt = null; })}><${I} n="clock"/>Volver a «días después»</button>
         ${i>0 && html`<${StepReq} cad=${cad} i=${i} upd=${upd} mod=${mod}/>`}
       ` : i===0 ? html`
@@ -6077,7 +6423,7 @@ async function engineSync(cad, status, opt){
   const spec = {module:cad.module, criteria:cad.criteria, anchor:cad.anchor, anchorMeta:cad.anchorMeta||null, settings:cad.settings, hasTemplates:!!cad.hasTemplates,
     source: isList(cad) ? "list" : "zoho",
     list: isList(cad) ? {file:(cad.list&&cad.list.file)||"", rows: listRows(cad).map(d=>({email:d.email, name:d.contact||"", company:d.account||"", ownerName:d.owner||"", ownerEmail:d.ownerEmail||"", meeting:d.meeting||"", extra:d.extra||{}, phone:d.phone||"", title:d.title||""}))} : null};
-  const steps = cad.steps.map(s=>({day_offset:Number(s.day)||0, subject:String(s.subject||""), body:String(s.body||""), req:ownerReq(s.req||{}), files:(s.files||[]).map(f=>({id:f.id, name:f.name, size:f.size}))}));
+  const steps = cad.steps.map(s=>({day_offset:Number(s.day)||0, subject:String(s.subject||""), body:String(s.body||""), req:{...ownerReq(s.req||{}), tz:cadTz(cad)}, files:(s.files||[]).map(f=>({id:f.id, name:f.name, size:f.size}))}));
   if (opt && opt.addNew && status==="active") spec.addNew = true;
   const by = await whoAmI();
   const sql = `select public.sync_cadence(${sqlStr(cad.id)}, ${sqlStr(cad.name)}, ${dollar(spec)}::jsonb, ${dollar(steps)}::jsonb, ${sqlStr(status)}, ${sqlStr(by||"")}) as r;`;
@@ -6092,7 +6438,7 @@ async function engineSync(cad, status, opt){
   return r.id;
 }
 async function connectedSenders(){ try{ const o = await sbOne("select coalesce(json_agg(lower(zoho_email)),'[]'::json) as e from zoho_connections;"); return o.e || []; }catch(e){ return null; } }
-function inSendWindow(){ const p = new Intl.DateTimeFormat("en-US",{timeZone:"America/Mexico_City",weekday:"short",hour:"numeric",hour12:false}).formatToParts(new Date());
+function inSendWindow(tz){ const p = new Intl.DateTimeFormat("en-US",{timeZone:tz||"America/Mexico_City",weekday:"short",hour:"numeric",hour12:false}).formatToParts(new Date());
   const wd = p.find(x=>x.type==="weekday").value, h = Number(p.find(x=>x.type==="hour").value)%24; return ["Mon","Tue","Wed","Thu","Fri"].includes(wd) && h>=9 && h<18; }
 
 /* ---------------- ¿Esta persona puede hablar con el motor? (tiene Supabase con acceso) ---------------- */
@@ -7059,7 +7405,7 @@ ReactDOM.createRoot(document.getElementById("root")).render(html`<${App}/>`);
     if (!name){ $("#gv-login").hidden = true; name = await askName(); }
     await sb.from("app_users").upsert({ id: session.user.id, email, name, last_seen: now() });
     ME = { id: session.user.id, email, name, owner: !!me.owner, viewer: !!me.viewer, approverOf: Array.isArray(me.approverOf) ? me.approverOf : [] };
-    window.__GV_WEB = { email, name, owner: ME.owner, viewer: ME.viewer || !!me.readonly, readonly: !!me.readonly, ai: !!me.ai, logout: async () => { await sb.auth.signOut(); location.reload(); } };
+    window.__GV_WEB = { email, name, owner: ME.owner, viewer: ME.viewer || !!me.readonly, readonly: !!me.readonly, comms: !!me.commsEditor || !!ME.owner, ai: !!me.ai, logout: async () => { await sb.auth.signOut(); location.reload(); } };
     window.claude = { use: async n => { const ns = { db: dbNs, mcp, sample, user, downloads }[n]; if (!ns) throw { code: "capability_disabled" }; return ns; } };
     sb.channel("app_docs").on("postgres_changes", { event: "*", schema: "public", table: "app_docs" }, p => {
       const parent = (p.new && p.new.parent) || (p.old && p.old.parent); if (parent) refresh(parent); else Object.keys(subs).forEach(refresh);

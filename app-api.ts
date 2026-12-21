@@ -243,7 +243,7 @@ Deno.serve(async (req) => {
     switch (body.op) {
       case "me": {
         const isViewer = !isOwner && (await cfgList("viewer_emails")).includes(email);
-        return json({ id: u.user.id, email, owner: isOwner, viewer: isViewer, readonly: !isOwner && (await cfgList("readonly_emails")).includes(email), approverOf: isOwner ? [] : await approverOf(email), ai: !!ANTHROPIC_KEY });
+        return json({ id: u.user.id, email, owner: isOwner, viewer: isViewer, readonly: !isOwner && (await cfgList("readonly_emails")).includes(email), commsEditor: isOwner || (await cfgList("comms_editors")).includes(email), approverOf: isOwner ? [] : await approverOf(email), ai: !!ANTHROPIC_KEY });
       }
       case "mcp": {
         if (body.server === "Zoho CRM") return json({ payload: await zohoTool(String(body.tool), body.args) });

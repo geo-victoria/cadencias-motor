@@ -281,7 +281,19 @@ function addDaysMode(base: number, n: number, biz: boolean): number {
   return t;
 }
 const SENDAT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-const fixedAt = (step: any): number | null => { const v = String(step?.req?.sendAt ?? ""); if (!SENDAT_RE.test(v)) return null; const t = Date.parse(v + ":00-06:00"); return Number.isNaN(t) ? null : t; };
+function tzOffsetMs(t: number, tz: string): number {
+  try {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t)).map((x) => [x.type, x.value]));
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - Math.floor(t / 1000) * 1000;
+  } catch { return -6 * 3600_000; }
+}
+// Fecha y hora fija en la hora local de la cadencia (req.tz; por defecto CDMX)
+const fixedAt = (step: any): number | null => {
+  const v = String(step?.req?.sendAt ?? ""); if (!SENDAT_RE.test(v)) return null;
+  const tz = String(step?.req?.tz || "America/Mexico_City");
+  const g = Date.parse(v + ":00Z"); if (Number.isNaN(g)) return null;
+  let t = g - tzOffsetMs(g, tz); t = g - tzOffsetMs(t, tz); return t;
+};
 const dueOf = (step: any, anchorMs: number, biz: boolean) => fixedAt(step) ?? addDaysMode(anchorMs, Number(step?.day_offset ?? 0), biz);
 const nextDueOf = (next: any, anchorMs: number, biz: boolean) => { const f = fixedAt(next); return f !== null ? Math.max(f, Date.now()) : Math.max(addDaysMode(anchorMs, Number(next?.day_offset ?? 0), biz), Date.now() + MIN_GAP); };
 
