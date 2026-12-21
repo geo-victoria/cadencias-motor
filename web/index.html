@@ -3321,7 +3321,7 @@ function AddPeople({cad, onSave, onClose}){
       </div>`
     : html`
       <input ref=${inRef} type="file" accept=".xlsx,.xls,.csv" style=${{display:"none"}} onChange=${e=>{ onFile(e.target.files && e.target.files[0]); e.target.value=""; }}/>
-      <p style=${{fontSize:13.5,margin:"0 0 10px"}}>Sube un Excel o CSV con los contactos nuevos (con columna de correo). Los que ya están en la cadencia se ignoran solos.${isProspect(cad) ? " Los que no existan en Zoho se crean como prospectos, igual que la primera vez." : ""}</p>
+      <p style=${{fontSize:13.5,margin:"0 0 10px"}}>Sube un Excel o CSV con los contactos nuevos (con columna de correo). Los que ya están en la cadencia se ignoran solos.${isProspect(cad) ? " Los que no existan en Zoho se crean como prospecto y contacto, igual que la primera vez." : ""}</p>
       <div className="row" style=${{gap:10,flexWrap:"wrap"}}>
         <button className="btn blue" disabled=${busy} onClick=${()=>inRef.current && inRef.current.click()}>${st.state==="reading" ? html`<span className="spin"></span>Leyendo…` : html`<${I} n="clip"/>${st.state==="ready" ? "Cambiar archivo" : "Subir Excel o CSV"}`}</button>
         ${st.file && html`<span className="muted" style=${{fontSize:13}}><b>${st.file}</b></span>`}
@@ -4232,7 +4232,7 @@ function WzBase({cad, upd, env, mod, intro, live, liveKey, runLive, sims, refres
     <div className="choices three compact src-cards" role="radiogroup" aria-label="De dónde salen las personas">
       ${[["zoho","filter","Desde Zoho","Elige un módulo (tratos, prospectos o contactos) y fíltralos.", !isList(cad), ()=>{ upd(c=>{ c.source = "zoho"; c.settings.prospect = false; }); refresh(); }],
          ["list","list","Desde un Excel","Sube un archivo con los correos de las personas.", isList(cad) && !isProspect(cad), ()=>{ if (cad.module!=="Contacts") onPick("Contacts"); upd(c=>{ c.source = "list"; c.module = "Contacts"; c.settings.prospect = false; c.settings.enrollMode = "once"; c.anchor = ENROLLED; c.anchorMeta = null; }); refresh(); }],
-         ["pros","users","Prospección externa","Archivo de tu herramienta de prospección: se crean como prospectos en Zoho.", isProspect(cad), ()=>{ if (cad.module!=="Leads") onPick("Leads"); upd(c=>{ c.source = "list"; c.module = "Leads"; c.settings.prospect = true; c.settings.prospectSource = c.settings.prospectSource || "Kombo"; c.settings.enrollMode = "once"; c.anchor = ENROLLED; c.anchorMeta = null; }); refresh(); }]]
+         ["pros","users","Prospección externa","Archivo de tu herramienta de prospección: en Zoho se crea el prospecto y su contacto (con teléfono y cargo).", isProspect(cad), ()=>{ if (cad.module!=="Leads") onPick("Leads"); upd(c=>{ c.source = "list"; c.module = "Leads"; c.settings.prospect = true; c.settings.prospectSource = c.settings.prospectSource || "Kombo"; c.settings.enrollMode = "once"; c.anchor = ENROLLED; c.anchorMeta = null; }); refresh(); }]]
         .map(([k,ic,t,d,on,fn])=>html`<button key=${k} role="radio" aria-checked=${on} className=${"choice "+(on?"on":"")} onClick=${fn}>
           <span className="row" style=${{gap:10}}><span className="ic"><${I} n=${ic}/></span><b>${t}</b></span><span>${d}</span>${on && html`<span className="tick"><${I} n="check"/></span>`}</button>`)}
     </div>

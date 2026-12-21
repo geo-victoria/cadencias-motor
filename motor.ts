@@ -552,13 +552,16 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
   const creatorEmail = String(cad.created_by_email ?? "").toLowerCase();
   const ownerId = await zohoUserId(conn, creatorEmail);
   const ownerName = userNames.get(normMail(creatorEmail)) ?? creatorEmail;
-  let leadSource: string | null = null;
-  try {
-    const meta = await zoho(conn, `/settings/fields?module=Leads`);
-    const f = (meta.fields ?? []).find((x: any) => x.api_name === "Lead_Source");
-    const vals = (f?.pick_list_values ?? []).map((p: any) => String(p.actual_value ?? p.display_value ?? "")).filter((v: string) => v && v !== "-None-");
-    leadSource = vals.find((v: string) => fold(v) === fold(src)) ?? vals.find((v: string) => fold(v).includes(fold(src)) || fold(src).includes(fold(v))) ?? null;
-  } catch { /* sin metadatos */ }
+  let leadSource: string | null = null; let contactSource: string | null = null;
+  const pickSrc = (vals: string[]) => vals.find((v: string) => fold(v) === fold(src)) ?? vals.find((v: string) => fold(v).includes(fold(src)) || fold(src).includes(fold(v))) ?? null;
+  for (const mod of ["Leads", "Contacts"]) {
+    try {
+      const meta = await zoho(conn, `/settings/fields?module=${mod}`);
+      const f = (meta.fields ?? []).find((x: any) => x.api_name === "Lead_Source");
+      const vals = (f?.pick_list_values ?? []).map((p: any) => String(p.actual_value ?? p.display_value ?? "")).filter((v: string) => v && v !== "-None-");
+      if (mod === "Leads") leadSource = pickSrc(vals); else contactSource = pickSrc(vals);
+    } catch { /* sin metadatos */ }
+  }
   // ¿ya existen en Zoho? (prospectos y contactos)
   // Si solo existe como prospecto «No Calificado» (lead antiguo cerrado), se crea un prospecto nuevo; si existe como contacto
   // o como prospecto en cualquier otro estado, no se duplica.
@@ -625,6 +628,43 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
         else createErr.set(e, `${x.message ?? x.code ?? "Zoho no lo creó"}${x.details?.api_name ? " (" + x.details.api_name + ")" : ""}`.slice(0, 160));
       });
     } catch (e) { chunk.forEach((r: any) => createErr.set(String(r.email).trim().toLowerCase(), (e as Error).message.slice(0, 160))); if (/bloque/i.test((e as Error).message)) break; }
+  }
+  // Bases de prospección: además del prospecto (Lead) se crea su Contacto, con el mismo dueño, teléfono y cargo,
+  // ligado a la cuenta de su empresa si ya existe en Zoho. Sin flujos de Zoho (trigger vacío) para no duplicar prospectos.
+  stats.contacts_created = 0; stats.contacts_failed = 0;
+  const newOnes = toCreate.filter((r: any) => created.has(String(r.email).trim().toLowerCase()));
+  if (newOnes.length) {
+    const acc = new Map<string, string>();
+    const names = [...new Set(newOnes.map((r: any) => String(listBase(r).account ?? "").trim()).filter(Boolean))].slice(0, 200);
+    for (let k = 0; k < names.length; k += 10) {
+      const part = names.slice(k, k + 10);
+      const crit = part.length === 1 ? `(Account_Name:equals:${escZ(part[0])})` : "(" + part.map((n) => `(Account_Name:equals:${escZ(n)})`).join("or") + ")";
+      try { (await searchAll(conn, "Accounts", crit, ["Account_Name"], 1)).forEach((a: any) => { const key = fold(a.Account_Name); if (!acc.has(key)) acc.set(key, String(a.id)); }); }
+      catch (e) { if (/bloque/i.test((e as Error).message)) throw e; }
+    }
+    for (let i = 0; i < newOnes.length; i += 100) {
+      const chunk = newOnes.slice(i, i + 100);
+      const data = chunk.map((r: any) => {
+        const b = listBase(r);
+        const rec: any = { Email: b.email, Last_Name: (b.last || b.first || b.email.split("@")[0]).slice(0, 80), Contact_Status: "1. No contactado",
+          Description: `Creado desde Cadencias · Prospección externa (${src}) · ${cad.code ?? ""} ${cad.name ?? ""} · Prospecto ${created.get(b.email)}`.trim().slice(0, 500) };
+        if (b.first && b.last) rec.First_Name = b.first.slice(0, 40);
+        if (b.phone) rec.Phone = b.phone;
+        if (b.title) rec.Cargo_del_contacto = b.title.slice(0, 250);
+        const t = tldTerr(b.email); if (t) rec.Territorio = t;
+        if (contactSource) rec.Lead_Source = contactSource;
+        if (ownerId) rec.Owner = { id: ownerId };
+        const accId = b.account ? acc.get(fold(b.account)) : undefined; if (accId) rec.Account_Name = { id: accId };
+        return rec;
+      });
+      try {
+        const res = await zoho(conn, "/Contacts", { method: "POST", body: JSON.stringify({ data, trigger: [] }) });
+        (res.data ?? []).forEach((x: any) => {
+          if (x.status === "success") stats.contacts_created++;
+          else { stats.contacts_failed++; if ((stats.contact_errors ??= []).length < 5) stats.contact_errors.push(`${x.message ?? x.code ?? "error"}${x.details?.api_name ? " (" + x.details.api_name + ")" : ""}`.slice(0, 140)); }
+        });
+      } catch (e) { stats.contacts_failed += chunk.length; if (/bloque/i.test((e as Error).message)) throw e; }
+    }
   }
   const out = rows.map((r: any) => {
     const b = listBase(r); const id = created.get(b.email); const ex = existing.get(b.email);
