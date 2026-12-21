@@ -3792,7 +3792,7 @@ function CalendarView({onOpenCad}){
 /* ---------------- Taller de correos ---------------- */
 let TALLER_GUIDE = "";
 async function loadTallerGuide(){ try{ const d = await caps.db.doc("taller/guia/actual").get(); TALLER_GUIDE = d.exists ? String((d.data()||{}).texto||"") : ""; }catch(e){} return TALLER_GUIDE; }
-function tallerNote(){ return TALLER_GUIDE.trim() ? `\n\nGuía de tono del Taller de correos de GeoVictoria (síguela al escribir):\n${TALLER_GUIDE.trim().slice(0,6000)}` : ""; }
+function tallerNote(){ return TALLER_GUIDE.trim() ? `\n\nGUÍA DE TONO DEL TALLER DE CORREOS DE GEOVICTORIA (obligatoria: síguela al escribir y al mejorar correos).\nAdaptación a esta herramienta: los correos salen desde Zoho/HubSpot con los campos de combinación de la cadencia, así que NO uses los códigos {{ contact.firstname }}, {{ company... }} ni {{ owner... }} que menciona la guía; usa el campo equivalente de la lista de campos permitidos. Las indicaciones de diagramación (cajas, tarjetas, tamaños) aplican solo si el correo va en HTML. Si la guía choca con el mercado o idioma indicado para la cadencia, manda el mercado.\n\n${TALLER_GUIDE.trim().slice(0,16000)}` : ""; }
 /* Pasa los bloques de un borrador del Taller a HTML simple para correo */
 function tallerHtml(d){
   let bl = []; try{ bl = JSON.parse(d.bloques||"[]"); }catch(e){}
