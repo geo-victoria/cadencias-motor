@@ -464,7 +464,22 @@ async function stageEnteredAt(c: Conn, dealId: string, stage: string): Promise<s
   } catch { return null; }
 }
 
-function mergeMap(module: string, rec: any, sender: Conn | null, extra: Record<string, string> = {}) {
+// Nombres y empresas que vienen TODO EN MAYÚSCULAS se pasan a mayúscula inicial (RICARDO → Ricardo; EXPORTADORA UNIFRUTTI SPA → Exportadora Unifrutti SpA)
+const KEEP_UP = new Set(["SA", "S.A.", "S.A", "SPA", "LTDA", "LTDA.", "SAC", "S.A.C.", "SAS", "S.A.S.", "SRL", "EIRL", "CV", "RL", "SL", "LLC", "INC", "II", "III", "RRHH", "TI"]);
+function niceCase(v: any, company = false): string {
+  const t = String(v ?? "").trim(); if (!t) return "";
+  const letters = t.replace(/[^A-Za-zÁÉÍÓÚÑÜáéíóúñü]/g, ""); if (letters.length < 2 || letters !== letters.toUpperCase()) return t;
+  const small = new Set(["de", "del", "la", "las", "los", "y", "e"]);
+  return t.toLowerCase().split(/(\s+)/).map((w, i) => {
+    if (/^\s+$/.test(w)) return w; const up = w.toUpperCase();
+    if (company && KEEP_UP.has(up.replace(/,$/, ""))) return up === "SPA" ? "SpA" : up;
+    if (i > 0 && small.has(w)) return w;
+    if (company && up.replace(/[^A-ZÁÉÍÓÚÑÜ]/g, "").length <= 3 && !small.has(w)) return up;
+    return w.split("-").map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join("-");
+  }).join("");
+}
+function mergeMap(module: string, rec0: any, sender: Conn | null, extra: Record<string, string> = {}) {
+  const rec = { ...rec0, first: niceCase(rec0?.first), last: niceCase(rec0?.last), name: module === "Deals" ? rec0?.name : niceCase(rec0?.name), account: niceCase(rec0?.account, true) };
   const firstOf = (n?: string | null) => String(n ?? "").trim().split(/\s+/)[0] ?? "";
   const xl: Record<string, string> = {};
   for (const [k, v] of Object.entries(rec.extra ?? {})) xl[`Excel.${k}`] = String(v ?? "");
@@ -719,7 +734,10 @@ async function enrollList(cad: any, spec: any, module: string, steps: any[], con
     const matched: any[] = [];
     rows.forEach((r: any, i: number) => {
       const b = listBase(r); const raw = found.get(b.email);
-      if (raw) { const rec = normRecord(module, raw); rec.extra = b.extra; rec.meeting = b.meeting; if (!rec.first) rec.first = b.first; if (!rec.account) rec.account = b.account; rec._ok = true; matched.push(rec); recs.push(rec); }
+      if (raw) { const rec = normRecord(module, raw); rec.extra = b.extra; rec.meeting = b.meeting;
+        // Lo que viene en el Excel (columnas que eligió quien armó la cadencia) manda sobre lo que tiene Zoho para el saludo y la empresa
+        if (b.first) { rec.first = b.first; rec.last = b.last || rec.last; rec.contact = b.contact || rec.contact; } if (b.account) rec.account = b.account;
+        rec._ok = true; matched.push(rec); recs.push(rec); }
       else recs.push({ id: `xl:${b.email}`, name: b.contact ?? b.email, stage: null, ...b, _ok: false, _late: i >= lim });
     });
     if (matched.length) await enrichRecords(conn, module, matched);
