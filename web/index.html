@@ -7137,7 +7137,7 @@ function RealResults({cads, env, tabsEl, owner, initialFc}){
     </div>
 
     ${isDemo && html`<div className="alert info" style=${{marginBottom:14}}><${I} n="info"/><span><b>Estás viendo datos de ejemplo</b>, no envíos reales: así se ven los Resultados de una cadencia con historia. Haz clic en las tarjetas para ver a las personas.</span></div>`}
-    ${!isDemo && html`<${AgendaCard} data=${data}/>`}
+    ${!isDemo && html`<${AgendaCard} data=${data && (fcx!=="all" || fch!=="all") ? {...data, cadences: cadsList.filter(c=>(fcx==="all"||c.id===fcx) && (fch==="all"||(c.channel||"zoho")===fch)), enrollments: enr, sends} : data}/>`}
     <div className="res-kpis">
       ${[["Personas", f.selected, "entraron a la cadencia", null, null, false],
          ["Correos enviados", f.sent, f.people ? `a ${f.people} ${plural(f.people,"persona","personas")}` : "—", null, null, false],
@@ -7154,7 +7154,7 @@ function RealResults({cads, env, tabsEl, owner, initialFc}){
       <${StepPerf} byStep=${byStep} showCad=${fc==="all"}/>
       <${ProblemsCard} enr=${enr} sends=${sends} cadsList=${cadsList} total=${f.selected}/>
     </div>
-    <${Pulse} env=${env} inResults=${true}/>
+    ${fcx==="all" && fch==="all" && html`<${Pulse} env=${env} inResults=${true}/>`}
     <div className="funnel-card card pad">
       <div className="sec-h"><h3>Embudo</h3><span className="muted" style=${{fontSize:12.5}}>Cada correo cuenta una vez por persona, aunque haya tenido reintentos.</span></div>
       <div className="fn">
