@@ -1264,6 +1264,15 @@ a.btn{text-decoration:none}
 .tal-it.on,.tal-it:hover{border-color:var(--blue);background:var(--blue-50)}
 .tal-prev{border:1px solid var(--border);border-radius:10px;padding:18px;background:#fff;color:#23496d;max-height:70vh;overflow:auto}
 @media (max-width:760px){.tal-g{grid-template-columns:1fr}}
+
+.cadpick{position:relative;min-width:260px;max-width:520px;flex:1 1 320px}
+.cadpick-btn{width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.cadpick-pop{position:absolute;z-index:60;top:calc(100% + 6px);left:0;width:min(640px,92vw);background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 32px rgba(15,40,60,.22);padding:12px}
+.cadpick-list{max-height:min(420px,55vh);overflow:auto;display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.cadpick-it{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;border:0;background:transparent;border-radius:8px;padding:7px 10px;cursor:pointer;color:var(--fg-1)}
+.cadpick-pop .sel.sm{width:auto;flex:1 1 150px}
+.cadpick-it small{color:var(--fg-3);font-size:12px}
+.cadpick-it:hover,.cadpick-it.on{background:var(--blue-50)}
 </style>
 </head>
 <body>
@@ -7061,6 +7070,45 @@ function DrillList({label, enr, sends, cadsList, onClose, demo}){
     ${shown.length>500 && html`<p className="muted" style=${{fontSize:12.5}}>Mostrando 500 de ${shown.length.toLocaleString("es")}. Descarga el CSV para ver todas.</p>`}`}
   </div></div>`;
 }
+/* Selector de cadencia con buscador y filtros (país, creador, estado, canal) */
+function CadPicker({list, value, onChange, toolCads, allLabel}){
+  const [open, setOpen] = useState(false); const [q, setQ] = useState(""); const [fp, setFp] = useState(""); const [fo, setFo] = useState(""); const [fst, setFst] = useState("");
+  const ref = useRef(null); const inRef = useRef(null);
+  useEffect(()=>{ if (!open) return; const h = e=>{ if (ref.current && !ref.current.contains(e.target)) setOpen(false); }; const k = e=>{ if (e.key==="Escape") setOpen(false); };
+    document.addEventListener("mousedown", h); document.addEventListener("keydown", k); setTimeout(()=>inRef.current && inRef.current.focus(), 0);
+    return ()=>{ document.removeEventListener("mousedown", h); document.removeEventListener("keydown", k); }; },[open]);
+  const meta = useMemo(()=> (list||[]).map(c=>{ const t = (toolCads||[]).find(x=>x.id===c.source_id || (x.real && x.real.id===c.id));
+    let ct = []; try{ ct = t ? calCountries(t) : []; }catch(e){}
+    return {...c, owner: t ? (t.createdBy||"") : "", countries: ct}; }), [list, toolCads]);
+  const owners = [...new Set(meta.map(m=>m.owner).filter(Boolean))].sort((a,b)=>prettyMail(a).localeCompare(prettyMail(b)));
+  const countries = [...new Set(meta.flatMap(m=>m.countries))];
+  const nq = q.trim().toLowerCase();
+  const vis = meta.filter(m=>(!nq || String(m.name).toLowerCase().includes(nq)) && (!fp || m.countries.includes(fp)) && (!fo || sameMail(m.owner, fo)) && (!fst || m.status===fst))
+    .sort((a,b)=>String(b.activated_at||"").localeCompare(String(a.activated_at||"")));
+  const cur = meta.find(m=>m.id===value);
+  const pick = v=>{ onChange(v); setOpen(false); };
+  const stLabel = s => s==="active" ? "Activa" : s==="paused" ? "Pausada" : s||"";
+  return html`<div className="cadpick" ref=${ref}>
+    <button type="button" className="sel cadpick-btn" aria-haspopup="listbox" aria-expanded=${open} onClick=${()=>setOpen(o=>!o)}>${value==="all" ? (allLabel||"Todas las cadencias") : value==="__demo" ? "Ejemplo · datos de muestra" : cur ? cur.name : "Cadencia"}</button>
+    ${open && html`<div className="cadpick-pop" role="dialog" aria-label="Elegir cadencia">
+      <div className="search"><${I} n="search"/><input ref=${inRef} className="in" placeholder="Buscar cadencia por nombre" value=${q} onChange=${e=>setQ(e.target.value)} aria-label="Buscar cadencia"/></div>
+      <div className="row" style=${{gap:8,flexWrap:"wrap",margin:"8px 0"}}>
+        <select className="sel sm" value=${fp} onChange=${e=>setFp(e.target.value)} aria-label="País"><option value="">Todos los países</option>${countries.map(c=>html`<option key=${c} value=${c}>${ctryLabel(c)}</option>`)}</select>
+        <select className="sel sm" value=${fo} onChange=${e=>setFo(e.target.value)} aria-label="Creada por"><option value="">Cualquier creador</option>${owners.map(o=>html`<option key=${o} value=${o}>${prettyMail(o)}</option>`)}</select>
+        <select className="sel sm" value=${fst} onChange=${e=>setFst(e.target.value)} aria-label="Estado"><option value="">Activas y pausadas</option><option value="active">Solo activas</option><option value="paused">Solo pausadas</option></select>
+        ${(q||fp||fo||fst) && html`<button className="linkbtn" onClick=${()=>{ setQ(""); setFp(""); setFo(""); setFst(""); }}>Limpiar</button>`}
+      </div>
+      <div className="cadpick-list" role="listbox">
+        <button role="option" aria-selected=${value==="all"} className=${"cadpick-it"+(value==="all"?" on":"")} onClick=${()=>pick("all")}><b>${allLabel||"Todas las cadencias"}</b></button>
+        ${vis.map(m=>html`<button key=${m.id} role="option" aria-selected=${value===m.id} className=${"cadpick-it"+(value===m.id?" on":"")} onClick=${()=>pick(m.id)}>
+          <b>${m.name}</b><small>${[m.owner ? prettyMail(m.owner) : "", m.countries.map(ctryLabel).join(", "), stLabel(m.status), (m.channel||"zoho")==="hubspot" ? "HubSpot" : "Zoho", m.activated_at ? "desde "+fmtD(m.activated_at) : ""].filter(Boolean).join(" · ")}</small></button>`)}
+        ${vis.length===0 && html`<div className="muted" style=${{padding:12}}>Ninguna cadencia coincide.</div>`}
+        <button role="option" aria-selected=${value==="__demo"} className="cadpick-it" onClick=${()=>pick("__demo")}><small>Ejemplo · datos de muestra</small></button>
+      </div>
+      <small className="muted">${vis.length} de ${meta.length} cadencias</small>
+    </div>`}
+  </div>`;
+}
 function RealResults({cads, env, tabsEl, owner, initialFc}){
   const [st, setSt] = useState({state:"idle", data:null, err:null});
   const [demo, setDemo] = useState(false);
@@ -7131,7 +7179,7 @@ function RealResults({cads, env, tabsEl, owner, initialFc}){
       <button className="btn blue" onClick=${()=>setDemo(true)}><${I} n="eye"/>Ver con datos de ejemplo</button>`}
     </div>` : html`
     <div className="filters">
-      <select className="sel" value=${fc} onChange=${e=>setFc(e.target.value)} aria-label="Cadencia"><option value="all">Todas las cadencias</option><option value="__demo">Ejemplo · datos de muestra</option>${(isDemo?[]:cadsList).map(c=>html`<option key=${c.id} value=${c.id}>${c.name}${c.channel==="hubspot"?" · HubSpot":""}</option>`)}</select>
+      <${CadPicker} list=${isDemo?[]:cadsList} value=${fc} onChange=${setFc} toolCads=${cads}/>
       <select className="sel" value=${fch} onChange=${e=>setFch(e.target.value)} aria-label="Canal"><option value="all">Zoho y HubSpot</option><option value="zoho">Solo Zoho</option><option value="hubspot">Solo HubSpot</option></select>
       ${pending.length>0 && html`<span className="muted" style=${{fontSize:12.5}}>${pending.length} ${plural(pending.length,"contacto sigue","contactos siguen")} en la cadencia${nextDue ? html` · próximo envío ${fmtDT(nextDue)}` : ""}</span>`}
     </div>
