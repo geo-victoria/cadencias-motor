@@ -4425,8 +4425,9 @@ function listRows(cad){
 function listStats(cad){
   const L = cad.list; if (!L) return null; const m = L.map || {};
   let valid = 0, bad = 0, dup = 0; const seen = new Set();
-  for (const r of L.rows||[]){ const e = String(r[m.email]||"").trim().toLowerCase(); if (!EMAIL_RE.test(e)){ bad++; continue; } if (seen.has(e)){ dup++; continue; } seen.add(e); valid++; }
-  return {total:(L.rows||[]).length, valid, bad, dup};
+  const badRows = [];
+  (L.rows||[]).forEach((r,i)=>{ const e = String(r[m.email]||"").trim().toLowerCase(); if (!EMAIL_RE.test(e)){ bad++; badRows.push({n:i+2, r, e:String(r[m.email]||"").trim()}); return; } if (seen.has(e)){ dup++; return; } seen.add(e); valid++; });
+  return {total:(L.rows||[]).length, valid, bad, dup, badRows};
 }
 const excelTok = c => "${Excel." + c + "}";
 const MEET_TOK = "${Ejecutivo.Agenda}";
@@ -4537,7 +4538,8 @@ function ExcelSource({cad, upd, mod, refresh}){
   const setMap = (k, v)=>{ upd(c=>{ c.list.map[k] = v; c.list.at = new Date().toISOString(); }); refresh && refresh(); };
   const sampleOf = c => { const r = ((L && L.rows)||[]).find(r => String(r[c]||"").trim()); return r ? String(r[c]).trim().slice(0,32) : ""; };
   const colOpts = [{value:"", label:"— Ninguna —"}, ...((L && L.columns)||[]).map(c=>{ const ex = sampleOf(c); return {value:c, label: ex ? c+" · ej.: "+ex : c}; })];
-  const XL_ROLE = {email:"Correo", name:"Nombre", company:"Empresa", ownerName:"Ejecutivo", ownerEmail:"Correo del ejecutivo", meeting:"Link de agendamiento"};
+  const XL_ROLE = {email:"Correo", name:"Nombre", company:"Empresa", ownerName:"Ejecutivo", ownerEmail:"Correo del ejecutivo", meeting:"Link de agendamiento", phone:"Teléfono", title:"Cargo"};
+  const [showBad, setShowBad] = useState(false);
   const roleOf = c => Object.keys(XL_ROLE).filter(k => L && L.map && L.map[k] === c).map(k => XL_ROLE[k]);
   return html`<div className="card pad base-card">
     <h3>Tu archivo</h3>
@@ -4558,12 +4560,17 @@ function ExcelSource({cad, upd, mod, refresh}){
       <div className="xl-stats">
         <div><b className="data">${stats.valid.toLocaleString("es")}</b><span>${plural(stats.valid,"persona con correo válido","personas con correo válido")}</span></div>
         ${stats.dup>0 && html`<div><b className="data">${stats.dup}</b><span>duplicados (se envía una vez)</span></div>`}
-        ${stats.bad>0 && html`<div className="bad"><b className="data">${stats.bad}</b><span>sin correo o mal escrito (se saltan)</span></div>`}
+        ${stats.bad>0 && html`<div className="bad"><b className="data">${stats.bad}</b><span>sin correo o mal escrito (se saltan) · <button type="button" className="linkbtn" onClick=${()=>setShowBad(v=>!v)} aria-expanded=${showBad}>${showBad ? "Ocultar" : "Ver cuáles"}</button></span></div>`}
       </div>
+      ${showBad && stats.bad>0 && html`<div className="card" style=${{padding:12,margin:"4px 0 12px",borderColor:"var(--bad-bd, #f3c4c0)"}}>
+        <p className="muted" style=${{fontSize:12.5,margin:"0 0 8px"}}>Estas filas no recibirán la cadencia. Corrige el correo en tu Excel (columna «${L.map.email}») y vuelve a subirlo con «Cambiar archivo». El número es la fila en el Excel.</p>
+        <div className="tbl-wrap compact" style=${{maxHeight:240}}><table style=${{minWidth:0}}><thead><tr><th>Fila</th><th>Correo</th>${L.map.name ? html`<th>${L.map.name}</th>` : ""}${L.map.company ? html`<th>${L.map.company}</th>` : ""}</tr></thead>
+        <tbody>${stats.badRows.slice(0,200).map(b=>html`<tr key=${b.n}><td className="data">${b.n}</td><td>${b.e ? html`<span style=${{color:"var(--bad-fg, #b3261e)"}}>${b.e}</span>` : html`<span className="muted">(vacío)</span>`}</td>${L.map.name ? html`<td>${String(b.r[L.map.name]||"")}</td>` : ""}${L.map.company ? html`<td>${String(b.r[L.map.company]||"")}</td>` : ""}</tr>`)}</tbody></table></div>
+      </div>`}
       ${!L.map.email && html`<div className="alert bad"><${I} n="alert"/><span>Elige qué columna tiene el correo.</span></div>`}
       ${L.map.meeting && people.length>0 && (()=>{ const miss = people.filter(p=>!p.meeting).length; return html`<div className=${"alert"+(miss?" warn":"")} style=${{marginTop:10}}><${I} n=${miss?"alert":"info"}/><span>${miss ? html`<b>${miss} ${plural(miss,"persona","personas")}</b> no ${plural(miss,"tiene","tienen")} un link de agendamiento válido (debe empezar con https://). Si el correo lleva el botón, a ${plural(miss,"ella","ellas")} les llegará sin destino.` : html`Todas las personas tienen link de agendamiento.`} Para usarlo en el correo, escribe <b>#</b> y elige «Link de agendamiento», o pídele a la IA «agrega un botón para agendar reunión».</span></div>`; })()}
       ${(L.rows||[]).length>0 && html`<h4 className="wz-sub" style=${{marginTop:16}}>Así se ve tu archivo</h4>
-        <p className="muted" style=${{fontSize:12.5,margin:"-4px 0 8px"}}>Todas las columnas, primeras ${Math.min(10,(L.rows||[]).length)} filas. Las columnas en azul son las que elegiste arriba; desliza hacia el lado para ver el resto.</p>
+        <p className="muted" style=${{fontSize:12.5,margin:"-4px 0 8px"}}>Todas las columnas, primeras ${Math.min(10,(L.rows||[]).length)} filas. Las columnas en azul son las que elegiste arriba; desliza hacia el lado para ver el resto. Las demás no se guardan en Zoho, pero puedes usarlas en el texto de los correos (escribe <b>#</b>).</p>
         <div className="tbl-wrap compact xl-prev" style=${{maxHeight:320,overflow:"auto"}}><table style=${{minWidth:0,width:"max-content"}}><thead><tr>
           ${L.columns.map(c=>{ const r = roleOf(c); return html`<th key=${c} className=${r.length?"xl-used":""}><div>${c}</div>${r.length>0 && html`<span className="xl-tag">${r.join(" · ")}</span>`}</th>`; })}
         </tr></thead>
