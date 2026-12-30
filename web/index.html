@@ -3301,7 +3301,7 @@ const EMPTY_ART = html`<svg className="empty-art" viewBox="0 0 220 120" aria-hid
 function addKind(c){ return isList(c) ? "list" : (c.settings && c.settings.enrollMode==="once") ? "once" : "continuous"; }
 function mergeListRows(cad, cols, rows){
   const L = cad.list || {}; const om = L.map || {};
-  const nm = {email:guessCol(cols, rows, "email"), name:guessCol(cols, rows, "name"), company:guessCol(cols, rows, "company"), ownerEmail:guessCol(cols, rows, "ownerEmail"), ownerName:guessCol(cols, rows, "ownerName"), meeting:guessCol(cols, rows, "meeting"), phone:guessCol(cols, rows, "phone"), title:guessCol(cols, rows, "title")};
+  const nm = {email:guessCol(cols, rows, "email"), name:guessCol(cols, rows, "name"), company:guessCol(cols, rows, "company"), ownerEmail:guessCol(cols, rows, "ownerEmail"), ownerName:guessCol(cols, rows, "ownerName"), meeting:guessCol(cols, rows, "meeting"), phone:guessCol(cols, rows, "phone"), title:guessCol(cols, rows, "title"), source:guessCol(cols, rows, "source")};
   if (!nm.email) throw new Error("No encontré una columna de correos en el archivo.");
   const have = new Set(listRows(cad).map(d=>d.email)); const seen = new Set();
   let dup = 0, bad = 0; const add = [];
@@ -4408,6 +4408,7 @@ function guessCol(cols, rows, kind){
   if (kind==="ownerName") return cols.find(c => has(c, ["ejecutivo","vendedor","owner","responsable","kam","comercial","asesor"]) && !has(c, ["correo","email","mail","agenda","link"])) || "";
   if (kind==="phone") return cols.find(c => has(c, ["celular","movil","whatsapp","mobile"]) && !has(c, ["ejecutivo","kam","vendedor","owner"])) || cols.find(c => has(c, ["telefono","phone","fono","tel."]) && !has(c, ["ejecutivo","kam","vendedor","owner"])) || "";
   if (kind==="title") return cols.find(c => has(c, ["cargo","puesto","posicion","job title","title","titulo","ocupacion"]) && !has(c, ["ejecutivo","kam","vendedor","owner","responsable"])) || "";
+  if (kind==="source") return cols.find(c => has(c, ["fuente","origen","source","procedencia"]) && !has(c, ["lead source"])) || "";
   return "";
 }
 /* filas del Excel → registros con la misma forma que los de Zoho (para vista previa, simulación y prueba) */
@@ -4418,7 +4419,7 @@ function listRows(cad){
     const email = String(r[m.email]||"").trim().toLowerCase();
     if (!EMAIL_RE.test(email) || seen.has(email)) continue; seen.add(email);
     const name = String(r[m.name]||"").trim();
-    out.push({id:"xl:"+email, name: name || email, contact: name, email, account: String(r[m.company]||"").trim(), owner: String(r[m.ownerName]||"").trim(), ownerEmail: String(r[m.ownerEmail]||"").trim().toLowerCase(), meeting: /^https?:\/\//i.test(String(r[m.meeting]||"").trim()) ? String(r[m.meeting]).trim() : "", extra: r, anchor: now, phone: m.phone ? String(r[m.phone]||"").trim().slice(0,30) : "", title: m.title ? String(r[m.title]||"").trim().slice(0,100) : ""});
+    out.push({id:"xl:"+email, name: name || email, contact: name, email, account: String(r[m.company]||"").trim(), owner: String(r[m.ownerName]||"").trim(), ownerEmail: String(r[m.ownerEmail]||"").trim().toLowerCase(), meeting: /^https?:\/\//i.test(String(r[m.meeting]||"").trim()) ? String(r[m.meeting]).trim() : "", extra: r, anchor: now, phone: m.phone ? String(r[m.phone]||"").trim().slice(0,30) : "", title: m.title ? String(r[m.title]||"").trim().slice(0,100) : "", source: m.source ? String(r[m.source]||"").trim().slice(0,250) : ""});
   }
   return out;
 }
@@ -4527,7 +4528,7 @@ function ExcelSource({cad, upd, mod, refresh}){
     try{
       const {cols, rows, truncated, all} = await readSheet(f);
       if (!rows.length) throw new Error("No encontré filas con datos en la primera hoja.");
-      const map = {email:guessCol(cols, rows, "email"), name:guessCol(cols, rows, "name"), company:guessCol(cols, rows, "company"), ownerEmail:guessCol(cols, rows, "ownerEmail"), ownerName:guessCol(cols, rows, "ownerName"), meeting:guessCol(cols, rows, "meeting"), phone:guessCol(cols, rows, "phone"), title:guessCol(cols, rows, "title")};
+      const map = {email:guessCol(cols, rows, "email"), name:guessCol(cols, rows, "name"), company:guessCol(cols, rows, "company"), ownerEmail:guessCol(cols, rows, "ownerEmail"), ownerName:guessCol(cols, rows, "ownerName"), meeting:guessCol(cols, rows, "meeting"), phone:guessCol(cols, rows, "phone"), title:guessCol(cols, rows, "title"), source:guessCol(cols, rows, "source")};
       upd(c=>{ c.source = "list"; c.list = {file:f.name, at:new Date().toISOString(), columns:cols, map, rows}; c.settings.enrollMode = "once"; c.anchor = ENROLLED; c.anchorMeta = null; });
       setSt({state:"done", truncated, all}); refresh && refresh();
       if (!isProspect(cad)) importExcelToZoho(f.name, cols, rows, map);
@@ -4538,8 +4539,10 @@ function ExcelSource({cad, upd, mod, refresh}){
   const setMap = (k, v)=>{ upd(c=>{ c.list.map[k] = v; c.list.at = new Date().toISOString(); }); refresh && refresh(); };
   const sampleOf = c => { const r = ((L && L.rows)||[]).find(r => String(r[c]||"").trim()); return r ? String(r[c]).trim().slice(0,32) : ""; };
   const colOpts = [{value:"", label:"— Ninguna —"}, ...((L && L.columns)||[]).map(c=>{ const ex = sampleOf(c); return {value:c, label: ex ? c+" · ej.: "+ex : c}; })];
-  const XL_ROLE = {email:"Correo", name:"Nombre", company:"Empresa", ownerName:"Ejecutivo", ownerEmail:"Correo del ejecutivo", meeting:"Link de agendamiento", phone:"Teléfono", title:"Cargo"};
-  const [showBad, setShowBad] = useState(false);
+  const XL_ROLE = {email:"Correo", name:"Nombre", company:"Empresa", ownerName:"Ejecutivo", ownerEmail:"Correo del ejecutivo", meeting:"Link de agendamiento", phone:"Teléfono", title:"Cargo", source:"Fuente"};
+  const [showBad, setShowBad] = useState(false); const [fixes, setFixes] = useState({});
+  const saveFixes = ()=>{ const f = fixes; if (!Object.keys(f).length) return; upd(c=>{ const col = c.list.map.email; Object.entries(f).forEach(([k,v])=>{ const r = c.list.rows[Number(k)]; if (r) r[col] = String(v).trim(); }); c.list.at = new Date().toISOString(); }); setFixes({}); refresh && refresh(); pushToast("Correcciones guardadas en la lista"); };
+  const dropRow = k => { if (!confirm("¿Quitar esta fila de la lista? No recibirá la cadencia.")) return; upd(c=>{ c.list.rows.splice(Number(k), 1); c.list.at = new Date().toISOString(); }); setFixes({}); refresh && refresh(); };
   const roleOf = c => Object.keys(XL_ROLE).filter(k => L && L.map && L.map[k] === c).map(k => XL_ROLE[k]);
   return html`<div className="card pad base-card">
     <h3>Tu archivo</h3>
@@ -4554,7 +4557,7 @@ function ExcelSource({cad, upd, mod, refresh}){
     ${L && html`<div>
       <h4 className="wz-sub">¿Qué hay en cada columna?</h4>
       <div className="xl-map">
-        ${[["email","Correo","Obligatorio"],["name","Nombre","Para el saludo"],["company","Empresa",""],["ownerName","Ejecutivo","Nombre de quien envía"],["ownerEmail","Correo del ejecutivo","Remitente por HubSpot"],["meeting","Link de agendamiento","Para el botón de agendar"],["phone","Teléfono","Se guarda en Zoho/HubSpot"],["title","Cargo","Se guarda en Zoho/HubSpot"]].map(([k,l,h])=>html`<label key=${k} className="xl-f"><span>${l}${h && html`<small> · ${h}</small>`}</span>
+        ${[["email","Correo","Obligatorio"],["name","Nombre","Para el saludo"],["company","Empresa",""],["ownerName","Ejecutivo","Nombre de quien envía"],["ownerEmail","Correo del ejecutivo","Remitente por HubSpot"],["meeting","Link de agendamiento","Para el botón de agendar"],["phone","Teléfono","Se guarda en Zoho/HubSpot"],["title","Cargo","Se guarda en Zoho/HubSpot"],["source","Fuente / origen","Se guarda en Zoho: «Fuente del Lead» o «Origen del contacto»"]].map(([k,l,h])=>html`<label key=${k} className="xl-f"><span>${l}${h && html`<small> · ${h}</small>`}</span>
           <${Combo} value=${L.map[k]||""} ariaLabel=${l} options=${colOpts} onChange=${v=>setMap(k, v)}/></label>`)}
       </div>
       <div className="xl-stats">
@@ -4563,9 +4566,17 @@ function ExcelSource({cad, upd, mod, refresh}){
         ${stats.bad>0 && html`<div className="bad"><b className="data">${stats.bad}</b><span>sin correo o mal escrito (se saltan) · <button type="button" className="linkbtn" onClick=${()=>setShowBad(v=>!v)} aria-expanded=${showBad}>${showBad ? "Ocultar" : "Ver cuáles"}</button></span></div>`}
       </div>
       ${showBad && stats.bad>0 && html`<div className="card" style=${{padding:12,margin:"4px 0 12px",borderColor:"var(--bad-bd, #f3c4c0)"}}>
-        <p className="muted" style=${{fontSize:12.5,margin:"0 0 8px"}}>Estas filas no recibirán la cadencia. Corrige el correo en tu Excel (columna «${L.map.email}») y vuelve a subirlo con «Cambiar archivo». El número es la fila en el Excel.</p>
-        <div className="tbl-wrap compact" style=${{maxHeight:240}}><table style=${{minWidth:0}}><thead><tr><th>Fila</th><th>Correo</th>${L.map.name ? html`<th>${L.map.name}</th>` : ""}${L.map.company ? html`<th>${L.map.company}</th>` : ""}</tr></thead>
-        <tbody>${stats.badRows.slice(0,200).map(b=>html`<tr key=${b.n}><td className="data">${b.n}</td><td>${b.e ? html`<span style=${{color:"var(--bad-fg, #b3261e)"}}>${b.e}</span>` : html`<span className="muted">(vacío)</span>`}</td>${L.map.name ? html`<td>${String(b.r[L.map.name]||"")}</td>` : ""}${L.map.company ? html`<td>${String(b.r[L.map.company]||"")}</td>` : ""}</tr>`)}</tbody></table></div>
+        <p className="muted" style=${{fontSize:12.5,margin:"0 0 8px"}}>Estas filas no recibirán la cadencia. Corrige el correo aquí mismo y toca <b>«Guardar correcciones»</b> (no hace falta volver a subir el Excel), o quita la fila. El número es la fila en tu Excel.</p>
+        <div className="tbl-wrap compact" style=${{maxHeight:280}}><table style=${{minWidth:0}}><thead><tr><th>Fila</th><th>Correo</th>${L.map.name ? html`<th>${L.map.name}</th>` : ""}${L.map.company ? html`<th>${L.map.company}</th>` : ""}<th></th></tr></thead>
+        <tbody>${stats.badRows.slice(0,200).map(b=>{ const k = b.n-2; const v = fixes[k]!==undefined ? fixes[k] : b.e; const ok = EMAIL_RE.test(String(v).trim().toLowerCase());
+          return html`<tr key=${b.n}><td className="data">${b.n}</td>
+          <td><div className="row" style=${{gap:6}}><input className="in" style=${{minWidth:220,padding:"5px 8px",borderColor: ok ? "var(--ok-fg, #1b7a4a)" : "var(--bad-fg, #b3261e)"}} value=${v} placeholder="correo@empresa.com" aria-label=${"Correo de la fila "+b.n}
+            onChange=${e=>{ const val = e.target.value; setFixes(f=>({...f, [k]:val})); }} onKeyDown=${e=>{ if (e.key==="Enter") saveFixes(); }}/>${ok ? html`<span title="Correo válido" style=${{color:"var(--ok-fg, #1b7a4a)"}}>✓</span>` : ""}</div></td>
+          ${L.map.name ? html`<td>${String(b.r[L.map.name]||"")}</td>` : ""}${L.map.company ? html`<td>${String(b.r[L.map.company]||"")}</td>` : ""}
+          <td><button type="button" className="linkbtn" style=${{color:"var(--bad-fg, #b3261e)"}} onClick=${()=>dropRow(k)}>Quitar fila</button></td></tr>`; })}</tbody></table></div>
+        <div className="row" style=${{gap:8,marginTop:8,justifyContent:"flex-end"}}>
+          <span className="muted grow" style=${{fontSize:12.5}}>${Object.keys(fixes).length ? `${Object.values(fixes).filter(x=>EMAIL_RE.test(String(x).trim().toLowerCase())).length} de ${Object.keys(fixes).length} correcciones con correo válido` : ""}</span>
+          <button type="button" className="btn sm primary" disabled=${!Object.keys(fixes).length} onClick=${saveFixes}>Guardar correcciones</button></div>
       </div>`}
       ${!L.map.email && html`<div className="alert bad"><${I} n="alert"/><span>Elige qué columna tiene el correo.</span></div>`}
       ${L.map.meeting && people.length>0 && (()=>{ const miss = people.filter(p=>!p.meeting).length; return html`<div className=${"alert"+(miss?" warn":"")} style=${{marginTop:10}}><${I} n=${miss?"alert":"info"}/><span>${miss ? html`<b>${miss} ${plural(miss,"persona","personas")}</b> no ${plural(miss,"tiene","tienen")} un link de agendamiento válido (debe empezar con https://). Si el correo lleva el botón, a ${plural(miss,"ella","ellas")} les llegará sin destino.` : html`Todas las personas tienen link de agendamiento.`} Para usarlo en el correo, escribe <b>#</b> y elige «Link de agendamiento», o pídele a la IA «agrega un botón para agendar reunión».</span></div>`; })()}
@@ -6441,7 +6452,7 @@ async function engineSync(cad, status, opt){
   if (!caps.mcp) throw {code:"capability_disabled"};
   const spec = {module:cad.module, criteria:cad.criteria, anchor:cad.anchor, anchorMeta:cad.anchorMeta||null, settings:cad.settings, hasTemplates:!!cad.hasTemplates,
     source: isList(cad) ? "list" : "zoho",
-    list: isList(cad) ? {file:(cad.list&&cad.list.file)||"", rows: listRows(cad).map(d=>({email:d.email, name:d.contact||"", company:d.account||"", ownerName:d.owner||"", ownerEmail:d.ownerEmail||"", meeting:d.meeting||"", extra:d.extra||{}, phone:d.phone||"", title:d.title||""}))} : null};
+    list: isList(cad) ? {file:(cad.list&&cad.list.file)||"", rows: listRows(cad).map(d=>({email:d.email, name:d.contact||"", company:d.account||"", ownerName:d.owner||"", ownerEmail:d.ownerEmail||"", meeting:d.meeting||"", extra:d.extra||{}, phone:d.phone||"", title:d.title||"", source:d.source||""}))} : null};
   const steps = cad.steps.map(s=>({day_offset:Number(s.day)||0, subject:String(s.subject||""), body:String(s.body||""), req:{...ownerReq(s.req||{}), tz:cadTz(cad)}, files:(s.files||[]).map(f=>({id:f.id, name:f.name, size:f.size}))}));
   if (opt && opt.addNew && status==="active") spec.addNew = true;
   const by = await whoAmI();

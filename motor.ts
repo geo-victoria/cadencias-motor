@@ -566,7 +566,8 @@ function listBase(r: any) {
   return { first: parts[0] ?? "", last: parts.slice(1).join(" "), contact: nm || null, email: String(r?.email ?? "").trim().toLowerCase(),
     account: String(r?.company ?? "").trim() || null, owner: String(r?.ownerName ?? "").trim() || null,
     ownerEmail: String(r?.ownerEmail ?? "").trim().toLowerCase() || null, meeting: /^https?:\/\//i.test(meet) ? meet : null, extra: r?.extra ?? {},
-    phone: String(r?.phone ?? "").trim().slice(0, 30) || null, title: String(r?.title ?? "").trim().slice(0, 100) || null };
+    phone: String(r?.phone ?? "").trim().slice(0, 30) || null, title: String(r?.title ?? "").trim().slice(0, 100) || null,
+    source: String(r?.source ?? "").trim().slice(0, 250) || null };
 }
 // Prospección externa: crea en Zoho los prospectos que no existen, a nombre de quien creó la cadencia
 async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, biz: boolean, stats: any) {
@@ -602,7 +603,7 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
     const crit = chunk.length === 1 ? `(Email:equals:${escZ(chunk[0])})` : "(" + chunk.map((e: string) => `(Email:equals:${escZ(e)})`).join("or") + ")";
     for (const mod of ["Leads", "Contacts"]) {
       try {
-        (await searchAll(conn, mod, crit, mod === "Leads" ? ["Email", "Owner", "Lead_Status", "Phone", "Mobile", "Designation"] : ["Email", "Owner", "Phone", "Mobile", "Cargo_del_contacto"], 1)).forEach((x: any) => {
+        (await searchAll(conn, mod, crit, mod === "Leads" ? ["Email", "Owner", "Lead_Status", "Phone", "Mobile", "Designation", "Fuente_del_Lead"] : ["Email", "Owner", "Phone", "Mobile", "Cargo_del_contacto", "Origen_del_contacto"], 1)).forEach((x: any) => {
           const e = String(x.Email ?? "").toLowerCase(); if (!e) return;
           if (mod === "Leads" && isClosed(x.Lead_Status)) { oldClosed.set(e, [...(oldClosed.get(e) ?? []), String(x.id)]); return; }
           if (!existing.has(e)) {
@@ -611,6 +612,8 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
             if (b?.phone && !x.Phone && !x.Mobile) d.Phone = b.phone;
             if (b?.title && mod === "Leads" && !x.Designation) d.Designation = b.title;
             if (b?.title && mod === "Contacts" && !x.Cargo_del_contacto) d.Cargo_del_contacto = b.title;
+            if (b?.source && mod === "Leads" && !x.Fuente_del_Lead) d.Fuente_del_Lead = b.source;
+            if (b?.source && mod === "Contacts" && !x.Origen_del_contacto) d.Origen_del_contacto = b.source;
             if (Object.keys(d).length) fill.push({ mod, id: String(x.id), data: d });
           }
         });
@@ -642,6 +645,7 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
       if (b.account) rec.Company = b.account.slice(0, 100);
       if (b.phone) rec.Phone = b.phone;
       if (b.title) { rec.Designation = b.title; rec.Description = `${rec.Description} · Cargo: ${b.title}`.slice(0, 500); }
+      if (b.source) rec.Fuente_del_Lead = b.source;
       const t = tldTerr(b.email); if (t) rec.Territorio = t;
       if (leadSource) rec.Lead_Source = leadSource;
       if (ownerId) rec.Owner = { id: ownerId };
@@ -678,6 +682,7 @@ async function enrollProspects(cad: any, spec: any, steps: any[], conn: Conn, bi
         if (b.first && b.last) rec.First_Name = b.first.slice(0, 40);
         if (b.phone) rec.Phone = b.phone;
         if (b.title) rec.Cargo_del_contacto = b.title.slice(0, 250);
+        if (b.source) rec.Origen_del_contacto = b.source;
         const t = tldTerr(b.email); if (t) rec.Territorio = t;
         if (contactSource) rec.Lead_Source = contactSource;
         if (ownerId) rec.Owner = { id: ownerId };
@@ -727,7 +732,8 @@ async function enrollList(cad: any, spec: any, module: string, steps: any[], con
       const chunk = rows.slice(i, Math.min(i + 10, lim));
       const crit = chunk.length === 1 ? `(${ef}:equals:${escZ(String(chunk[0].email).toLowerCase())})` : "(" + chunk.map((r: any) => `(${ef}:equals:${escZ(String(r.email).trim().toLowerCase())})`).join("or") + ")";
       try {
-        const raws = await searchAll(conn, module, crit, selectOf(module), 1);
+        const extraF = module === "Leads" ? ["Phone", "Mobile", "Designation", "Fuente_del_Lead"] : module === "Contacts" ? ["Phone", "Mobile", "Cargo_del_contacto", "Origen_del_contacto"] : [];
+        const raws = await searchAll(conn, module, crit, [...new Set([...selectOf(module), ...extraF])], 1);
         for (const raw of raws) { const e = String(raw[ef] ?? "").toLowerCase(); if (e && !found.has(e)) found.set(e, raw); }
       } catch (e) { stats.list_search_error = (e as Error).message.slice(0, 200); }
     }
@@ -741,6 +747,21 @@ async function enrollList(cad: any, spec: any, module: string, steps: any[], con
       else recs.push({ id: `xl:${b.email}`, name: b.contact ?? b.email, stage: null, ...b, _ok: false, _late: i >= lim });
     });
     if (matched.length) await enrichRecords(conn, module, matched);
+    // completa en Zoho teléfono, cargo y fuente que estén vacíos (nunca pisa un dato que ya exista)
+    if (module === "Leads" || module === "Contacts") {
+      const fill: any[] = [];
+      for (const r of rows) { const b = listBase(r); const x = found.get(b.email); if (!x) continue; const d: any = {};
+        if (b.phone && !x.Phone && !x.Mobile) d.Phone = b.phone;
+        if (b.title) { if (module === "Leads" && !x.Designation) d.Designation = b.title; if (module === "Contacts" && !x.Cargo_del_contacto) d.Cargo_del_contacto = b.title.slice(0, 250); }
+        if (b.source) { if (module === "Leads" && !x.Fuente_del_Lead) d.Fuente_del_Lead = b.source; if (module === "Contacts" && !x.Origen_del_contacto) d.Origen_del_contacto = b.source; }
+        if (Object.keys(d).length && x.id) fill.push({ id: String(x.id), ...d }); }
+      stats.filled_from_excel = 0;
+      for (let i = 0; i < fill.length; i += 100) {
+        try { const res = await zoho(conn, `/${module}`, { method: "PUT", body: JSON.stringify({ data: fill.slice(i, i + 100), trigger: [] }) });
+          stats.filled_from_excel += (res.data ?? []).filter((x: any) => x.status === "success").length; }
+        catch (e) { stats.fill_error = (e as Error).message.slice(0, 200); }
+      }
+    }
   }
   const byId = new Map<string, any>();
   for (const rec of recs) if (!byId.has(String(rec.id))) byId.set(String(rec.id), rec);
