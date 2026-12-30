@@ -3184,8 +3184,13 @@ function ListView({cads, loaded, env, dbErr, onOpen, onDelete, onSave, onGo, req
     setBusy(false);
   };
   const [flt, setFlt] = useState("all"); const [lq, setLq] = useState(""); const [addFor, setAddFor] = useState(null);
-  const counts = {all:cads.length, activa:cads.filter(c=>c.status==="activa").length, borrador:cads.filter(c=>c.status==="borrador").length};
-  const sorted = [...cads].filter(c=>(flt==="all"||c.status===flt) && (!lq || (c.name+" "+(c.description||"")).toLowerCase().includes(lq.toLowerCase())))
+  const [ctry, setCtry] = useState("");
+  const ctryOf = c => { let a = []; try{ a = cadCountries(c).slice(); }catch(e){} try{ calCountries(c).forEach(k=>{ const m = CAL_COUNTRIES.find(x=>x[0]===k); if (m && m[0]!=="OT") a.push(m[1]); }); }catch(e){} return [...new Set(a)]; };
+  const ctryOpts = useMemo(()=>{ const m = {}; cads.forEach(c=>{ const a = ctryOf(c); if (!a.length) m[""] = (m[""]||0)+1; a.forEach(n=>{ m[n] = (m[n]||0)+1; }); }); return Object.entries(m).filter(([k])=>k).sort((a,b)=>a[0].localeCompare(b[0],"es")).concat(m[""] ? [["__none", m[""]]] : []); }, [cads]);
+  const ctryOk = c => !ctry || (ctry==="__none" ? !ctryOf(c).length : ctryOf(c).includes(ctry));
+  const base = cads.filter(ctryOk);
+  const counts = {all:base.length, activa:base.filter(c=>c.status==="activa").length, borrador:base.filter(c=>c.status==="borrador").length};
+  const sorted = [...cads].filter(c=>(flt==="all"||c.status===flt) && ctryOk(c) && (!lq || normTxt(c.name+" "+(c.description||"")+" "+ctryOf(c).join(" ")).includes(normTxt(lq))))
     .sort((a,b)=>String(b.updatedAt||"").localeCompare(String(a.updatedAt||"")));
 
   return html`
@@ -3219,6 +3224,10 @@ function ListView({cads, loaded, env, dbErr, onOpen, onDelete, onSave, onGo, req
 
     <div className="sec-h list-h"><h3>Tus cadencias</h3>
       <div className="seg" role="tablist">${[["all","Todas"],["activa","Activas"],["borrador","Borradores"]].map(([k,l])=>html`<button key=${k} role="tab" aria-selected=${flt===k} className=${flt===k?"on":""} onClick=${()=>setFlt(k)}>${l}<span>${counts[k]}</span></button>`)}</div>
+      <select className="sel" value=${ctry} onChange=${e=>setCtry(e.target.value)} aria-label="Filtrar por país" style=${{width:"auto",minWidth:170,height:36,padding:"6px 10px"}}>
+        <option value="">🌎 Todos los países</option>
+        ${ctryOpts.map(([k,n])=>html`<option key=${k} value=${k}>${k==="__none" ? "Sin país definido" : flagOf(k)+" "+k} (${n})</option>`)}
+      </select>
       <div className="search sm"><${I} n="search"/><input className="in" placeholder="Filtrar" value=${lq} onChange=${e=>setLq(e.target.value)} aria-label="Filtrar cadencias"/></div>
     </div>
     ${!loaded ? html`<div className="grid">${[0,1,2].map(k=>html`<div key=${k} className="card cad sk"><i className="skl w60"></i><i className="skl w90"></i><i className="skl w40"></i><i className="skl bar"></i></div>`)}</div>` :
