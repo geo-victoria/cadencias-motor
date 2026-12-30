@@ -4557,7 +4557,7 @@ function ExcelSource({cad, upd, mod, refresh}){
     ${L && html`<div>
       <h4 className="wz-sub">¿Qué hay en cada columna?</h4>
       <div className="xl-map">
-        ${[["email","Correo","Obligatorio"],["name","Nombre","Para el saludo"],["company","Empresa",""],["ownerName","Ejecutivo","Nombre de quien envía"],["ownerEmail","Correo del ejecutivo","Remitente por HubSpot"],["meeting","Link de agendamiento","Para el botón de agendar"],["phone","Teléfono","Se guarda en Zoho/HubSpot"],["title","Cargo","Se guarda en Zoho/HubSpot"],["source","Fuente / origen","Se guarda en Zoho: «Fuente del Lead» o «Origen del contacto»"]].map(([k,l,h])=>html`<label key=${k} className="xl-f"><span>${l}${h && html`<small> · ${h}</small>`}</span>
+        ${[["email","Correo","Obligatorio"],["name","Nombre","Para el saludo"],["company","Empresa",""],["ownerName","Ejecutivo","Nombre de quien envía"],["ownerEmail","Correo del ejecutivo","Remitente por HubSpot"],["meeting","Link de agendamiento","Para el botón de agendar"],["phone","Teléfono","Se guarda en Zoho/HubSpot"],["title","Cargo","Se guarda en Zoho/HubSpot"],["source","Fuente / origen","Texto libre, no cambia Lead Source. En prospectos va a «Fuente del Lead»; en contactos, a «Origen del contacto». Solo si están vacíos"]].map(([k,l,h])=>html`<label key=${k} className="xl-f"><span>${l}${h && html`<small> · ${h}</small>`}</span>
           <${Combo} value=${L.map[k]||""} ariaLabel=${l} options=${colOpts} onChange=${v=>setMap(k, v)}/></label>`)}
       </div>
       <div className="xl-stats">
